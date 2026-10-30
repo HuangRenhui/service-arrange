@@ -23,17 +23,64 @@
         <module>backend</module>
     </modules>
 
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <!-- JDK 21 编译：锁定插件版本，避免不同 Maven 版本解析到不兼容的旧编译器 -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>3.13.0</version>
+                    <configuration>
+                        <source>${maven.compiler.source}</source>
+                        <target>${maven.compiler.target}</target>
+                        <encoding>${project.build.sourceEncoding}</encoding>
+                    </configuration>
+                </plugin>
+                <!-- JDK 21 运行单测：旧版 surefire 在 JDK 21 上 fork 会失败 -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>3.2.5</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+
     <properties>
         <!-- 依赖版本号管理 -->
-        <spring-boot.version>2.1.5.RELEASE</spring-boot.version>
-        <data-mongodb.version>2.1.8.RELEASE</data-mongodb.version>
-        <curator.version>4.0.1</curator.version>
+        <!-- Spring Boot 2.7 是 2.x 最后一版，内置 Spring 5.3 / ASM 9.5，可在 JDK 21 上编译与运行 -->
+        <spring-boot.version>2.7.18</spring-boot.version>
+        <spring-cloud.version>2021.0.9</spring-cloud.version>
+        <data-mongodb.version>3.4.11</data-mongodb.version>
+        <curator.version>5.6.0</curator.version>
         <lombok.version>1.18.34</lombok.version>
-        <rabbit.version>2.1.4.RELEASE</rabbit.version>
+        <rabbit.version>3.2.10</rabbit.version>
         <hutool.version>5.7.17</hutool.version>
+        <hikari.version>4.0.3</hikari.version>
+        <mockito.version>5.14.2</mockito.version>
         <base.version>1.0-SNAPSHOT</base.version>
         <servletapi.version>4.0.1</servletapi.version>
-        <java.version>11</java.version>
+        <java.version>21</java.version>
         <maven.compiler.source>${java.version}</maven.compiler.source>
         <maven.compiler.target>${java.version}</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>

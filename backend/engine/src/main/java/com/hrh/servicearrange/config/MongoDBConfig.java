@@ -1,6 +1,13 @@
 package com.hrh.servicearrange.config;
 
-import com.mongodb.*;
+import cn.hutool.core.util.StrUtil;
+import com.mongodb.ConnectionString;
+import com.mongodb.MongoClientSettings;
+import com.mongodb.MongoCredential;
+import com.mongodb.ServerAddress;
+import com.mongodb.WriteConcern;
+import com.mongodb.client.MongoClient;
+import com.mongodb.client.MongoClients;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.beans.factory.BeanFactory;
@@ -9,9 +16,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.convert.CustomConversions;
-import org.springframework.data.mongodb.MongoDbFactory;
+import org.springframework.data.mongodb.MongoDatabaseFactory;
 import org.springframework.data.mongodb.MongoTransactionManager;
-import org.springframework.data.mongodb.config.AbstractMongoConfiguration;
+import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory;
 import org.springframework.data.mongodb.core.WriteConcernResolver;
 import org.springframework.data.mongodb.core.convert.DbRefResolver;
 import org.springframework.data.mongodb.core.convert.DefaultDbRefResolver;
@@ -19,24 +26,37 @@ import org.springframework.data.mongodb.core.convert.DefaultMongoTypeMapper;
 import org.springframework.data.mongodb.core.convert.MappingMongoConverter;
 import org.springframework.data.mongodb.core.mapping.MongoMappingContext;
 
+import java.util.Collections;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * MongoDB 配置：Spring Data MongoDB 3.x 已移除 AbstractMongoConfiguration，
+ * 这里显式装配 MongoClient / MongoDatabaseFactory / MongoTemplate。
+ */
 @Getter
 @Setter
 @Configuration
-public class MongoDBConfig extends AbstractMongoConfiguration {
+public class MongoDBConfig {
 
-    @Value("${spring.data.mongodb.database}")
+    /**
+     * 标准连接串，优先级高于 host/port/username/password；配置后库名也从 URI 路径解析。
+     */
+    @Value("${spring.data.mongodb.uri:}")
+    private String uri;
+
+    @Value("${spring.data.mongodb.database:}")
     private String database;
 
-    @Value("${spring.data.mongodb.host}")
+    @Value("${spring.data.mongodb.host:127.0.0.1}")
     private String host;
 
-    @Value("${spring.data.mongodb.port}")
+    @Value("${spring.data.mongodb.port:27017}")
     private Integer port;
 
-    @Value("${spring.data.mongodb.username}")
+    @Value("${spring.data.mongodb.username:}")
     private String username;
 
-    @Value("${spring.data.mongodb.password}")
+    @Value("${spring.data.mongodb.password:}")
     private String password;
 
     @Value("${spring.data.mongodb.connections-per-host:50}")
@@ -54,63 +74,103 @@ public class MongoDBConfig extends AbstractMongoConfiguration {
     @Value("${spring.data.mongodb.max-idle-time:60000}")
     private Integer mongoMaxIdleTime;
 
+    /**
+     * 选择可用节点的超时（毫秒）：默认 30s 会让 /health 在 DB 故障时阻塞到超过容器健康检查预算，
+     * 这里收敛到 3s，保证健康检查与业务接口快速失败。
+     */
+    @Value("${spring.data.mongodb.server-selection-timeout:3000}")
+    private Integer mongoServerSelectionTimeout;
+
     @Bean
-    MongoTransactionManager transactionManager(MongoDbFactory dbFactory) {
+    public MongoTransactionManager transactionManager(MongoDatabaseFactory dbFactory) {
         return new MongoTransactionManager(dbFactory);
     }
 
-    @Bean 
-    public WriteConcernResolver writeConcernResolver() { 
-        return action -> { 
-         return WriteConcern.MAJORITY; 
-        }; 
-    } 
-    
-
-    
-    @Override
-    public MongoClient mongoClient() {
-        MongoClientOptions.Builder builder = new MongoClientOptions.Builder();
-        //设置每个连接地址的最大连接数：限制单机连接上限，避免高负载下连接数无限增长
-        builder.connectionsPerHost(mongoConnections);
-        //设置连接的超时时间：单位毫秒，避免 broker/DB 不可达时线程长期阻塞
-        builder.connectTimeout(mongoConnectTimeout);
-        //设置读写的超时时间：单位毫秒，避免慢查询长期占用消费线程
-        builder.socketTimeout(mongoSocketTimeout);
-        //设置等待可用连接的最大时间：单位毫秒，连接池被占满时快速失败而不是无限等待
-        builder.maxWaitTime(mongoMaxWaitTime);
-        //设置空闲连接超时时间：单位毫秒，回收长时间不用的连接
-        builder.maxConnectionIdleTime(mongoMaxIdleTime);
-
-        builder.writeConcern(WriteConcern.MAJORITY);
-        //replication.enableMajorityReadConcern 
-//        builder.readConcern(ReadConcern.MAJORITY);
-        //创建一个用户认证信息
-        MongoCredential credential = MongoCredential.createCredential(username,database,password.toCharArray());
-        //封装MongoDB的地址和端口
-        ServerAddress address = new ServerAddress(host, port);
-        return new MongoClient(address,credential,builder.build());
-    }
-
-    @Override
-    protected String getDatabaseName() {
-        return database;
-    }
-    
-  //删除_class 属性的配置 
     @Bean
-    public MappingMongoConverter mappingMongoConverter(MongoDbFactory factory, MongoMappingContext context, BeanFactory beanFactory) {
+    public WriteConcernResolver writeConcernResolver() {
+        return action -> WriteConcern.MAJORITY;
+    }
+
+    @Bean
+    public MongoClient mongoClient() {
+        MongoClientSettings.Builder builder = MongoClientSettings.builder()
+                //连接池上限：限制单机连接数，避免高负载下连接无限增长
+                .applyToConnectionPoolSettings(pool -> pool
+                        .maxSize(mongoConnections)
+                        .maxWaitTime(mongoMaxWaitTime, TimeUnit.MILLISECONDS)
+                        .maxConnectionIdleTime(mongoMaxIdleTime, TimeUnit.MILLISECONDS))
+                //连接与读写超时：避免 DB 不可达时线程长期阻塞
+                .applyToSocketSettings(socket -> socket
+                        .connectTimeout(mongoConnectTimeout, TimeUnit.MILLISECONDS)
+                        .readTimeout(mongoSocketTimeout, TimeUnit.MILLISECONDS))
+                //节点选择超时：DB 不可达时快速失败，避免 /health 与业务接口被默认 30s 阻塞
+                .applyToClusterSettings(cluster -> cluster
+                        .serverSelectionTimeout(mongoServerSelectionTimeout, TimeUnit.MILLISECONDS))
+                .writeConcern(WriteConcern.MAJORITY);
+
+        //优先使用标准连接串：URI 内可携带多节点、副本集、认证库与连接参数
+        if (StrUtil.isNotEmpty(uri)) {
+            builder.applyConnectionString(new ConnectionString(uri));
+            return MongoClients.create(builder.build());
+        }
+        //未配置 uri 时按 host/port/账号组装
+        builder.applyToClusterSettings(cluster -> cluster.hosts(
+                Collections.singletonList(new ServerAddress(host, port))));
+        if (StrUtil.isNotEmpty(username)) {
+            builder.credential(MongoCredential.createCredential(username, getDatabaseName(),
+                    password == null ? new char[0] : password.toCharArray()));
+        }
+        return MongoClients.create(builder.build());
+    }
+
+    @Bean
+    public MongoDatabaseFactory mongoDatabaseFactory(MongoClient mongoClient) {
+        return new SimpleMongoClientDatabaseFactory(mongoClient, getDatabaseName());
+    }
+
+    @Bean
+    public MongoMappingContext mongoMappingContext() {
+        return new MongoMappingContext();
+    }
+
+    @Bean
+    public MappingMongoConverter mappingMongoConverter(MongoDatabaseFactory factory,
+                                                        MongoMappingContext context,
+                                                        BeanFactory beanFactory) {
         DbRefResolver dbRefResolver = new DefaultDbRefResolver(factory);
         MappingMongoConverter mappingConverter = new MappingMongoConverter(dbRefResolver, context);
-        try {//
+        try {
             mappingConverter.setCustomConversions(beanFactory.getBean(CustomConversions.class));
         } catch (NoSuchBeanDefinitionException ignore) {
+            //使用默认转换器
         }
- 
-        // Don't save _class to mongo
+        //不把 _class 写入 Mongo
         mappingConverter.setTypeMapper(new DefaultMongoTypeMapper(null));
- 
         return mappingConverter;
     }
-}
 
+    @Bean
+    public org.springframework.data.mongodb.core.MongoTemplate mongoTemplate(MongoDatabaseFactory dbFactory,
+                                                                            MappingMongoConverter converter) {
+        org.springframework.data.mongodb.core.MongoTemplate template =
+                new org.springframework.data.mongodb.core.MongoTemplate(dbFactory, converter);
+        template.setWriteConcernResolver(writeConcernResolver());
+        return template;
+    }
+
+    /**
+     * 库名优先取 URI 路径，其次取显式 database 配置。
+     */
+    public String getDatabaseName() {
+        if (StrUtil.isNotEmpty(uri)) {
+            String fromUri = new ConnectionString(uri).getDatabase();
+            if (StrUtil.isNotEmpty(fromUri)) {
+                return fromUri;
+            }
+        }
+        if (StrUtil.isNotEmpty(database)) {
+            return database;
+        }
+        throw new IllegalStateException("未配置 MongoDB 数据库名：请设置 spring.data.mongodb.uri 或 spring.data.mongodb.database");
+    }
+}
