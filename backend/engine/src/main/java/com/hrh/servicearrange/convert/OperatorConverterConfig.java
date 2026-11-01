@@ -102,4 +102,9 @@ public class OperatorConverterConfig {
     public TaskInterface nodeOpTask() {
         return new JsonPayloadTask();
     }
+
+    @Bean(name = CellType.FUN_SUBFLOW + TaskType.suffix)
+    public TaskInterface subflowTask() {
+        return new JsonPayloadTask();
+    }
 }

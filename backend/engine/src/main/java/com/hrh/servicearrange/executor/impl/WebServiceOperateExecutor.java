@@ -45,20 +45,22 @@ public class WebServiceOperateExecutor implements Execute {
                 instLogDao.save(new InstLog(task.getInstId(), task.getPlanId(), task.getNodeId(), task.getId(), InstLog.LEVEL_ERRO, "WebService 缺少 url"));
                 return task;
             }
-            HttpResponse resp = HttpRequest.post(url)
+            //try-with-resources：无论成功失败都关闭响应流与底层连接
+            try (HttpResponse resp = HttpRequest.post(url)
                     .header("Content-Type", "text/xml;charset=UTF-8")
                     .body(soap == null ? "" : soap)
                     .timeout(readTimeout)
-                    .execute();
-            String body = resp.body();
-            task.getOutputs().setContentType("application/xml");
-            task.getOutputs().setValue(body);
-            //按 task.error-mapping.webservice 判定：默认 2xx 成功，可配 soap-fault 识别 SOAP 错误码
-            ErrorClassifier.Verdict verdict = errorClassifier.classify(task, "webservice", resp.getStatus(), body, null);
-            task.setErrorClass(verdict.getErrorClass().name());
-            task.setErrorCode(verdict.getCode());
-            task.setErrorMessage(verdict.getMessage());
-            task.setState(verdict.isSuccess() ? Task.STATE_SUCCESS : Task.STATE_FAIL);
+                    .execute()) {
+                String body = resp.body();
+                task.getOutputs().setContentType("application/xml");
+                task.getOutputs().setValue(body);
+                //按 task.error-mapping.webservice 判定：默认 2xx 成功，可配 soap-fault 识别 SOAP 错误码
+                ErrorClassifier.Verdict verdict = errorClassifier.classify(task, "webservice", resp.getStatus(), body, null);
+                task.setErrorClass(verdict.getErrorClass().name());
+                task.setErrorCode(verdict.getCode());
+                task.setErrorMessage(verdict.getMessage());
+                task.setState(verdict.isSuccess() ? Task.STATE_SUCCESS : Task.STATE_FAIL);
+            }
         } catch (Exception e) {
             ErrorClassifier.Verdict verdict = errorClassifier.classify(task, "webservice", e);
             task.setErrorClass(verdict.getErrorClass().name());

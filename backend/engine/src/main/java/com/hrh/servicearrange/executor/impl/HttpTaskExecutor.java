@@ -73,6 +73,12 @@ public class HttpTaskExecutor implements Execute {
     private long maxDownloadSize;
 
     /**
+     * 响应体读取上限：防止下游返回超大报文把堆内存打爆，超出部分截断丢弃
+     */
+    @Value("${task.http.max-response-bytes:10485760}")
+    private int maxResponseBytes;
+
+    /**
      * 错误码分类器：把 HTTP 状态码 / 响应体业务码映射为 SUCCESS / RETRYABLE / FATAL
      */
     @Autowired
@@ -251,8 +257,13 @@ public class HttpTaskExecutor implements Execute {
                 }
                 //执行http请求：try-with-resources 确保响应流与连接一定释放，避免句柄泄漏
                 try (HttpResponse httpResponse = httpRequest.execute()) {
-                //获取返回结果
-                String responseResult = httpResponse.body();
+                //获取返回结果：限量读取，超限截断，避免超大响应击穿内存
+                Body body = readBody(httpResponse);
+                String responseResult = body.text;
+                if (body.truncated) {
+                    instLogDao.save(new InstLog(task.getInstId(), task.getPlanId(), task.getNodeId(), task.getId(),
+                            InstLog.LEVEL_WARN, "响应体超过 " + maxResponseBytes + " 字节上限已截断，后续判定基于截断内容"));
+                }
                 //获取http请求状态：200、500、404
                 int status = httpResponse.getStatus();
                 //获取失败的错误信息
@@ -334,10 +345,12 @@ public class HttpTaskExecutor implements Execute {
             return Files.isRegularFile(local) ? local.toFile() : null;
         }
         if (uri.startsWith("http://") || uri.startsWith("https://")) {
+            File temp = null;
             try {
                 String fileName = uri.substring(uri.lastIndexOf('/') + 1);
-                File temp = File.createTempFile("servea-upload-", StrUtil.isBlank(fileName) ? ".tmp" : "-" + fileName);
-                HttpUtil.downloadFile(uri, temp);
+                temp = File.createTempFile("servea-upload-", StrUtil.isBlank(fileName) ? ".tmp" : "-" + fileName);
+                //带超时下载，避免远程文件服务不响应时节点线程被长期占用
+                HttpUtil.downloadFile(uri, temp, readTimeout);
                 if (temp.length() > maxDownloadSize) {
                     LOGGER.warn("remote upload file exceeds limit, url={}, size={}, limit={}", uri, temp.length(), maxDownloadSize);
                     if (!temp.delete()) {
@@ -349,11 +362,63 @@ public class HttpTaskExecutor implements Execute {
                 return temp;
             } catch (Exception e) {
                 LOGGER.error("download upload file fail, url={}", uri, e);
+                //下载失败可能已产生半截临时文件，必须清理，避免磁盘残留
+                if (temp != null && temp.exists() && !temp.delete()) {
+                    LOGGER.warn("delete failed temp download file fail, path={}", temp.getAbsolutePath());
+                }
                 return null;
             }
         }
         File file = new File(uri);
         return file.isFile() ? file : null;
+    }
+
+    /**
+     * 按上限读取响应体：超过上限的部分直接丢弃并告警，不再继续累加到内存。
+     */
+    private Body readBody(HttpResponse httpResponse) throws java.io.IOException {
+        int limit = maxResponseBytes > 0 ? maxResponseBytes : 10485760;
+        java.io.InputStream in = httpResponse.bodyStream();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int total = 0;
+        int read;
+        boolean truncated = false;
+        while ((read = in.read(buffer)) != -1) {
+            if (total + read > limit) {
+                out.write(buffer, 0, limit - total);
+                truncated = true;
+                break;
+            }
+            out.write(buffer, 0, read);
+            total += read;
+        }
+        if (truncated) {
+            LOGGER.warn("http response exceeds limit, truncate to {} bytes", limit);
+        }
+        java.nio.charset.Charset charset = java.nio.charset.StandardCharsets.UTF_8;
+        try {
+            String cs = httpResponse.charset();
+            if (StrUtil.isNotBlank(cs)) {
+                charset = java.nio.charset.Charset.forName(cs);
+            }
+        } catch (Exception ignore) {
+            //非法 charset 声明回退 UTF-8
+        }
+        return new Body(new String(out.toByteArray(), charset), truncated);
+    }
+
+    /**
+     * 响应体读取结果：截断标记交给调用方落日志，避免把不完整报文当成完整响应排障。
+     */
+    private static final class Body {
+        private final String text;
+        private final boolean truncated;
+
+        private Body(String text, boolean truncated) {
+            this.text = text;
+            this.truncated = truncated;
+        }
     }
 
     private String encodeQuery(String raw) {
@@ -367,23 +432,32 @@ public class HttpTaskExecutor implements Execute {
         }
     }
 
+    /**
+     * 请求方法映射：支持标准 REST 方法；未知方法直接报错，避免静默退化成 GET 发出错误请求。
+     */
     private Method getMethod(String requestType) {
-        Method method = Method.GET;
-        if (requestType == null) {
-            return method;
+        if (StrUtil.isBlank(requestType)) {
+            return Method.GET;
         }
-        switch (requestType) {
+        String method = requestType.trim().toUpperCase();
+        switch (method) {
             case "GET":
-                method = Method.GET;
-                break;
+                return Method.GET;
             case "POST":
-                method = Method.POST;
-                break;
+                return Method.POST;
             case "PUT":
-                method = Method.PUT;
-                break;
+                return Method.PUT;
+            case "DELETE":
+                return Method.DELETE;
+            case "PATCH":
+                return Method.PATCH;
+            case "HEAD":
+                return Method.HEAD;
+            case "OPTIONS":
+                return Method.OPTIONS;
+            default:
+                throw new IllegalArgumentException("不支持的 HTTP 方法：" + requestType);
         }
-        return method;
     }
 
     private Inputs inputs;

@@ -22,7 +22,10 @@ public class StartTask implements TaskInterface {
         StartCell startCell = JSONUtil.toBean(JSONUtil.parseObj(cell), StartCell.class);
         task.setInputs(inst.getDslInputParams());
         task.getOutputs().setContentType("application/json");
-        task.getOutputs().setJsonSchema(startCell.getData().getInputsJsonSchema());
+        //data 可能未配置（手写 DSL / 导入残缺 DSL），空指针会让整个实例无法启动
+        if (startCell != null && startCell.getData() != null) {
+            task.getOutputs().setJsonSchema(startCell.getData().getInputsJsonSchema());
+        }
         task.getOutputs().setValue(inst.getDslInputParams());
         task.getOutputs().setHeaderParams(inst.getHeaderParams());
         task.setState(Task.STATE_SUCCESS);

@@ -52,6 +52,7 @@ public @interface CellType {
     public static final String FUN_COMPENSATE_DATAMAP = "node_inner_compensateDatamap";//补偿数据映射节点
     public static final String FUN_JSON2XML = "node_inner_convertJson2Xml";//
     public static final String FUN_XML2JSON = "node_inner_convertXml2Json";
+    public static final String FUN_SUBFLOW = "node_inner_subflow";//子流程节点
     public static final String OPERATOR_HTTP = "node_outer_http";
     public static final String OPERATOR_DUBBO = "node_outer_dubbo";
     public static final String OPERATOR_WEBSERVICE = "node_outer_webservice";

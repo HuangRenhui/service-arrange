@@ -36,4 +36,9 @@ public class OrchestrationProperties {
      * 已有实例在跑时直接返回 400「流程正在运行中」，避免同一流程被重复点击/重复提交而并行执行。
      */
     private boolean singleRunningPerPlan = true;
+
+    /**
+     * 子流程算子允许的最大嵌套深度，超过即失败，防止流程之间循环调用。
+     */
+    private int subflowMaxDepth = 5;
 }

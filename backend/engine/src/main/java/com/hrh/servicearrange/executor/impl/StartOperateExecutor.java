@@ -37,8 +37,8 @@ public class StartOperateExecutor implements Execute {
     @Override
     public Task runProcess(Task task, Inst inst, TaskDao taskDao, InstLogDao instLogDao) {
         task.setState(Task.STATE_FAIL);
-        //mock测试流程
-        if (task.getDebug()) {
+        //mock测试流程（debug 为 null 时按非调试处理，避免拆箱空指针）
+        if (Boolean.TRUE.equals(task.getDebug())) {
             try {
                 task = doTaskRun(task, inst, taskDao, instLogDao);
             } catch (Exception e) {

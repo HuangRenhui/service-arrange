@@ -3,6 +3,7 @@ package com.hrh.servicearrange.executor.impl;
 import cn.hutool.extra.spring.SpringUtil;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
+import com.hrh.servicearrange.config.ScriptProperties;
 import com.hrh.servicearrange.dao.InstLogDao;
 import com.hrh.servicearrange.dao.TaskDao;
 import com.hrh.servicearrange.entity.Inst;
@@ -27,6 +28,17 @@ public class ScriptOperateExecutor implements Execute {
 
     private static final long MAX_TIMEOUT_MS = 30_000L;
 
+    /**
+     * 安全策略：由容器注入后静态持有，供 Python / Jar 等共用 {@link #runScript} 的子类复用。
+     * 为空表示策略未装配，此时一律拒绝执行（fail-closed），不允许静默放行。
+     */
+    private static volatile ScriptProperties POLICY;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setPolicy(ScriptProperties properties) {
+        ScriptOperateExecutor.POLICY = properties;
+    }
+
     @Override
     public Task runProcess(Task task, Inst inst, TaskDao taskDao, InstLogDao instLogDao) {
         return runScript(task, instLogDao, null);
@@ -49,6 +61,16 @@ public class ScriptOperateExecutor implements Execute {
                 task.setErrorMessage("脚本命令为空");
                 task.setState(Task.STATE_FAIL);
                 instLogDao.save(new InstLog(task.getInstId(), task.getPlanId(), task.getNodeId(), task.getId(), InstLog.LEVEL_ERRO, "脚本命令为空"));
+                return task;
+            }
+            String rejected = validate(cmd);
+            if (rejected != null) {
+                task.setErrorClass(ErrorClass.FATAL.name());
+                task.setErrorCode("SCRIPT_REJECTED");
+                task.setErrorMessage("脚本算子执行被拒绝：" + rejected);
+                task.setState(Task.STATE_FAIL);
+                instLogDao.save(new InstLog(task.getInstId(), task.getPlanId(), task.getNodeId(), task.getId(),
+                        InstLog.LEVEL_ERRO, "脚本算子执行被拒绝：" + rejected));
                 return task;
             }
             ProcessBuilder pb = new ProcessBuilder(cmd);
@@ -140,6 +162,50 @@ public class ScriptOperateExecutor implements Execute {
         }
     }
 
+    /**
+     * 脚本安全校验：使用容器注入的策略；策略未装配时一律拒绝（fail-closed）。
+     */
+    static String validate(List<String> cmd) {
+        if (cmd == null || cmd.isEmpty()) {
+            return "脚本命令为空";
+        }
+        return validate(cmd, POLICY);
+    }
+
+    /**
+     * 白名单 + 高危关键字校验，返回 null 表示放行，否则返回拒绝原因。
+     */
+    static String validate(List<String> cmd, ScriptProperties properties) {
+        if (properties == null) {
+            return "脚本安全策略未装配，拒绝执行";
+        }
+        if (cmd == null || cmd.isEmpty()) {
+            return "脚本命令为空";
+        }
+        if (!properties.isEnabled()) {
+            return "脚本算子已被 task.script.enabled=false 关闭";
+        }
+        String exe = cmd.get(0);
+        String exePath = exe.replace('\\', '/');
+        final String baseName = exePath.substring(exePath.lastIndexOf('/') + 1).toLowerCase();
+        List<String> allowed = properties.getAllowedCommands();
+        if (allowed != null && !allowed.isEmpty()) {
+            boolean matched = allowed.stream().anyMatch(a -> a != null && a.trim().equalsIgnoreCase(baseName));
+            if (!matched) {
+                return "可执行文件不在白名单内：" + baseName;
+            }
+        }
+        String joined = String.join(" ", cmd).toLowerCase();
+        if (properties.getDeniedKeywords() != null) {
+            for (String keyword : properties.getDeniedKeywords()) {
+                if (keyword != null && !keyword.trim().isEmpty() && joined.contains(keyword.trim().toLowerCase())) {
+                    return "命中高危关键字：" + keyword;
+                }
+            }
+        }
+        return null;
+    }
+
     private static List<String> buildCommand(String type, JSONObject inputs) {
         List<String> cmd = new ArrayList<>();
         String script = inputs.getStr("script");
@@ -191,14 +257,13 @@ public class ScriptOperateExecutor implements Execute {
         int n;
         int total = 0;
         while ((n = in.read(buf)) >= 0) {
-            int allow = Math.min(n, max - total);
-            if (allow > 0) {
+            if (total < max) {
+                int allow = Math.min(n, max - total);
                 bos.write(buf, 0, allow);
                 total += allow;
             }
-            if (total >= max) {
-                break;
-            }
+            //达到上限后继续排空管道但不存储：直接 break 会让子进程写满管道缓冲区后阻塞，
+            //最终被 waitFor 误判为超时
         }
         return bos.toString(StandardCharsets.UTF_8.name());
     }

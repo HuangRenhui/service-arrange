@@ -41,7 +41,7 @@ public class EndOperateExecutor implements Execute {
     public Task runProcess(Task task, Inst inst, TaskDao taskDao, InstLogDao instLogDao) {
 
         task.setState(Task.STATE_FAIL);
-        if (task.getDebug()) { //调试时  end节点可以忽略这些失败信息，默认成功
+        if (Boolean.TRUE.equals(task.getDebug())) { //调试时  end节点可以忽略这些失败信息，默认成功
             try {
                 task = doTaskRun(task, inst, taskDao, instLogDao);
             } catch (Exception e) {
@@ -64,6 +64,12 @@ public class EndOperateExecutor implements Execute {
         JSONObject pouts = JSONUtil.createObj(jsonConfig);
         if (!StringUtils.isEmpty(inputs)) {
             Task startTask = taskDao.findStartTask(task.getInstId(), CellType.START);
+            if (startTask == null) {
+                task.setState(Task.STATE_FAIL);
+                instLogDao.save(new InstLog(task.getInstId(), task.getPlanId(), task.getNodeId(), task.getId(),
+                        InstLog.LEVEL_ERRO, "结束节点找不到开始节点任务，无法计算输出"));
+                return task;
+            }
             pouts.set(startTask.getNodeId(), startTask.getOutputs());
             //获取所有id的数据
             startOperateExecutor.getDataByNodeIds(task, inst, taskDao, inputs, pouts);
@@ -86,6 +92,12 @@ public class EndOperateExecutor implements Execute {
                         //对象
                         JSONObject valueJsonObj = JSONUtil.createObj(jsonConfig);
                         JSONObject properties = jsonSchemaObj.getJSONObject("properties");
+                        if (properties == null) {
+                            task.setState(Task.STATE_FAIL);
+                            instLogDao.save(new InstLog(task.getInstId(), task.getPlanId(), task.getNodeId(), task.getId(),
+                                    InstLog.LEVEL_ERRO, "结束节点出参 schema 缺少 properties，无法计算输出"));
+                            return task;
+                        }
                         properties.keySet().stream().forEach(key -> {
                             JSONObject obj = properties.getJSONObject(key);
                             valueJsonObj.set(key, null);

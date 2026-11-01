@@ -36,16 +36,18 @@ public class DubboOperateExecutor implements Execute {
             JSONObject inputs = JSONUtil.parseObj(task.getInputs());
             String url = inputs.getStr("url", inputs.getStr("serviceUrl"));
             if (!StringUtils.isEmpty(url) && url.startsWith("http")) {
-                HttpResponse resp = HttpRequest.post(url).body(task.getInputs()).timeout(readTimeout).execute();
-                String body = resp.body();
-                task.getOutputs().setContentType("application/json");
-                task.getOutputs().setValue(body);
-                //按 task.error-mapping.dubbo 判定：默认 2xx 成功，可配 body-code 识别泛化错误码
-                ErrorClassifier.Verdict verdict = errorClassifier.classify(task, "dubbo", resp.getStatus(), body, null);
-                task.setErrorClass(verdict.getErrorClass().name());
-                task.setErrorCode(verdict.getCode());
-                task.setErrorMessage(verdict.getMessage());
-                task.setState(verdict.isSuccess() ? Task.STATE_SUCCESS : Task.STATE_FAIL);
+                //try-with-resources：无论成功失败都关闭响应流与底层连接
+                try (HttpResponse resp = HttpRequest.post(url).body(task.getInputs()).timeout(readTimeout).execute()) {
+                    String body = resp.body();
+                    task.getOutputs().setContentType("application/json");
+                    task.getOutputs().setValue(body);
+                    //按 task.error-mapping.dubbo 判定：默认 2xx 成功，可配 body-code 识别泛化错误码
+                    ErrorClassifier.Verdict verdict = errorClassifier.classify(task, "dubbo", resp.getStatus(), body, null);
+                    task.setErrorClass(verdict.getErrorClass().name());
+                    task.setErrorCode(verdict.getCode());
+                    task.setErrorMessage(verdict.getMessage());
+                    task.setState(verdict.isSuccess() ? Task.STATE_SUCCESS : Task.STATE_FAIL);
+                }
                 return task;
             }
             //配置缺失属于不可恢复的错误，直接判 FATAL，避免无意义重试
