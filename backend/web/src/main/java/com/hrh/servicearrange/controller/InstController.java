@@ -1,6 +1,5 @@
 package com.hrh.servicearrange.controller;
 
-import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
@@ -192,7 +191,12 @@ public class InstController {
     }
 
     private String loadDsl(String planId) {
-        if (StrUtil.isNotEmpty(planId) && planDao != null) {
+        //planId 会参与 classpath 资源名拼接，必须限制字符集，避免 ../ 之类的路径穿越
+        if (StrUtil.isEmpty(planId) || planId.contains("..") || !planId.matches("[A-Za-z0-9_.-]{1,64}")) {
+            throw new IllegalArgumentException("planId 不合法，仅允许字母、数字、下划线、点和短横线，长度 1~64：" + planId);
+        }
+        //灰度选版与流程门禁统一收敛在 InstRunService：定时触发、子流程与 HTTP 入口共用同一套逻辑
+        if (planDao != null) {
             Plan fromDb = planDao.findById(planId).orElse(null);
             if (fromDb != null && StrUtil.isNotEmpty(fromDb.getDsl())) {
                 if (Plan.STATUS_DISABLED.equals(fromDb.getStatus())) {
@@ -202,6 +206,7 @@ public class InstController {
                         && !Plan.STATUS_PUBLISHED.equals(fromDb.getStatus())) {
                     throw new IllegalArgumentException("仅允许运行已发布流程，当前状态=" + fromDb.getStatus());
                 }
+                //这里返回当前 DSL 仅用于推断开始节点入参类型；灰度选版由 InstRunService 统一处理
                 return fromDb.getDsl();
             }
         }
@@ -224,9 +229,6 @@ public class InstController {
                     return cn.hutool.core.io.IoUtil.readUtf8(res.getInputStream());
                 }
             } catch (Exception ignored) {
-            }
-            if (FileUtil.exist(name)) {
-                return FileUtil.readUtf8String(name);
             }
         }
         throw new IllegalArgumentException("找不到流程 DSL，planId=" + planId);

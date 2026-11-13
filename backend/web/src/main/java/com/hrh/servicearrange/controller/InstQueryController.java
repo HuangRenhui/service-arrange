@@ -11,6 +11,11 @@ import com.hrh.servicearrange.service.InstDeleteService;
 import com.hrh.servicearrange.vo.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,11 +25,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @Slf4j
 @RestController
@@ -43,15 +48,36 @@ public class InstQueryController {
     private PlanRunLock planRunLock;
     @Autowired
     private InstDeleteService instDeleteService;
+    @Autowired
+    private MongoTemplate mongoTemplate;
 
+    /**
+     * 实例列表：默认第 1 页、每页 50 条，单页上限 200，避免实例表膨胀后全量返回。
+     * <p>
+     * 响应体保持数组结构（兼容已有调用方），总数通过 {@code X-Total-Count} 响应头返回。
+     */
     @GetMapping("/list")
-    public Map<String, Object> list(@RequestParam(required = false) String planId,
-                                    @RequestParam(required = false) String state) {
-        List<Inst> all = StringUtils.isEmpty(planId) ? instDao.findAll() : instDao.findByPlanId(planId);
-        if (!StringUtils.isEmpty(state)) {
-            all = all.stream().filter(i -> state.equals(i.getState())).collect(Collectors.toList());
+    public ResponseEntity<Map<String, Object>> list(@RequestParam(required = false) String planId,
+                                                    @RequestParam(required = false) String state,
+                                                    @RequestParam(required = false, defaultValue = "1") Integer page,
+                                                    @RequestParam(required = false, defaultValue = "50") Integer size) {
+        int pageNo = Math.max(1, page == null ? 1 : page);
+        int pageSize = Math.min(200, Math.max(1, size == null ? 50 : size));
+        Query query = new Query();
+        if (!StringUtils.isEmpty(planId)) {
+            query.addCriteria(Criteria.where("planId").is(planId));
         }
-        return ApiResponse.ok(all);
+        if (!StringUtils.isEmpty(state)) {
+            query.addCriteria(Criteria.where("state").is(state));
+        }
+        long total = mongoTemplate.count(query, Inst.class);
+        query.with(Sort.by(Sort.Direction.DESC, "createDate"))
+                .skip(((long) pageNo - 1) * pageSize)
+                .limit(pageSize);
+        List<Inst> list = mongoTemplate.find(query, Inst.class);
+        return ResponseEntity.ok()
+                .header("X-Total-Count", String.valueOf(total))
+                .body(ApiResponse.ok(list));
     }
 
     @GetMapping("/detail")
@@ -105,17 +131,9 @@ public class InstQueryController {
         }
         Set<String> suspended = inst.getSuspendNodes() == null
                 ? new LinkedHashSet<>() : new LinkedHashSet<>(inst.getSuspendNodes());
-        inst.setSuspendNodes(new LinkedHashSet<>());
-        inst.setState(Inst.STATE_RUNNING);
-        inst.setModifyDate(new java.util.Date());
-        instDao.save(inst);
-
-        if (suspended.isEmpty()) {
-            //挂起发生在调度间隙：没有待继续的节点，置回运行中即可
-            return ApiResponse.ok(inst);
-        }
         List<Task> tasks = taskDao.findByInstId(id);
-        int resumed = 0;
+        //先完成匹配校验，再改状态：匹配失败时保持 SUSPEND 原状，避免「已置运行中但无节点可恢复」的悬挂状态
+        Map<String, Task> resumeItems = new LinkedHashMap<>();
         for (String item : suspended) {
             String[] parts = item.split("\\|", -1);
             String nodeName = parts[0];
@@ -123,15 +141,41 @@ public class InstQueryController {
             Task matched = tasks.stream()
                     .filter(t -> nodeName.equals(t.getNodeName()) && loopTimes.equals(t.getLoopTimes()))
                     .findFirst().orElse(null);
-            if (matched == null) {
-                continue;
+            if (matched != null) {
+                resumeItems.put(item, matched);
             }
-            //节点已执行完毕，重投结果是继续调度下游；重投执行会导致副作用重复
-            taskProductor.sendTaskResult(matched);
-            resumed++;
         }
-        if (resumed == 0) {
+        if (!suspended.isEmpty() && resumeItems.isEmpty()) {
             throw new IllegalStateException("挂起节点未找到对应任务，无法恢复：" + suspended);
+        }
+
+        inst.setSuspendNodes(new LinkedHashSet<>());
+        inst.setState(Inst.STATE_RUNNING);
+        inst.setModifyDate(new java.util.Date());
+        instDao.save(inst);
+
+        if (resumeItems.isEmpty()) {
+            //挂起发生在调度间隙：没有待继续的节点，置回运行中即可
+            return ApiResponse.ok(inst);
+        }
+        List<String> failed = new java.util.ArrayList<>();
+        for (Map.Entry<String, Task> entry : resumeItems.entrySet()) {
+            try {
+                //节点已执行完毕，重投结果是继续调度下游；重投执行会导致副作用重复
+                taskProductor.sendTaskResult(entry.getValue());
+            } catch (Exception e) {
+                failed.add(entry.getKey());
+                log.error("挂起节点恢复投递失败, instId={}, item={}", id, entry.getKey(), e);
+            }
+        }
+        if (!failed.isEmpty()) {
+            //投递失败的节点重新记入挂起列表，并把状态回滚为 SUSPEND：
+            //否则会出现「状态 RUNNING 但仍有挂起节点」的矛盾态，人工也无法再次挂起
+            inst.setSuspendNodes(new LinkedHashSet<>(failed));
+            inst.setState(Inst.STATE_SUSPEND);
+            inst.setModifyDate(new java.util.Date());
+            instDao.save(inst);
+            throw new IllegalStateException("部分挂起节点恢复失败，已重新挂起：" + failed);
         }
         return ApiResponse.ok(inst);
     }
@@ -146,6 +190,10 @@ public class InstQueryController {
         inst.setState(Inst.STATE_CANCEL);
         inst.setEndDate(new java.util.Date());
         inst.setFailReason("cancelled");
+        //取消属于终态：释放幂等占位，允许使用同一幂等键重跑
+        if (!StringUtils.isEmpty(inst.getIdempotencyKey())) {
+            inst.setIdempotencyActive(false);
+        }
         instDao.save(inst);
         //取消即终态：立即释放流程准入锁，允许同流程再次运行
         planRunLock.release(inst.getPlanId(), id);

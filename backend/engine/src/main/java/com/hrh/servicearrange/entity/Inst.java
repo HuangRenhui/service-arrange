@@ -4,8 +4,6 @@ import com.hrh.servicearrange.dsl.Cell;
 import com.hrh.servicearrange.dsl.Group;
 import com.hrh.servicearrange.dsl.KeyValueDto;
 import org.springframework.data.annotation.Transient;
-import org.springframework.data.mongodb.core.index.CompoundIndex;
-import org.springframework.data.mongodb.core.index.CompoundIndexes;
 import org.springframework.data.mongodb.core.mapping.Document;
 import org.springframework.data.mongodb.core.mapping.Field;
 
@@ -18,12 +16,6 @@ import java.util.*;
  * @flow
  */
 @Document(collection = Inst.TABLE_NAME)
-@CompoundIndexes({
-        // 幂等唯一约束：并发提交同一 (planId, idempotencyKey) 时由数据库兜底，避免双起流。
-        // sparse=true 保证未携带幂等键的实例不受约束（该字段为 null 时不参与索引）。
-        @CompoundIndex(name = "uk_plan_idempotency", def = "{'planId': 1, 'idempotencyKey': 1}",
-                unique = true, sparse = true)
-})
 public class Inst extends BaseEntity implements Serializable {
 
     public static final String TABLE_NAME = "SERVEA_INST";
@@ -215,6 +207,13 @@ public class Inst extends BaseEntity implements Serializable {
     private String traceId;
     @Field("idempotencyKey")
     private String idempotencyKey;
+    /**
+     * 幂等占位标记：实例仍有效（WAITE/RUNNING/SUSPEND/SUCCESS）且带幂等键时为 true。
+     * 失败/取消后置 false，使同一幂等键可以重跑；唯一索引只作用于该字段为 true 的文档。
+     * 单独建字段是为了能用等值条件构造部分索引（低版本 MongoDB 的部分索引不支持 $in/$or）。
+     */
+    @Field("idempotencyActive")
+    private Boolean idempotencyActive;
     @Field("failReason")
     private String failReason;
     @Field("planVersion")
@@ -223,6 +222,12 @@ public class Inst extends BaseEntity implements Serializable {
     private String env;
     @Field("callerApp")
     private String callerApp;
+    /**
+     * 子流程嵌套深度：父实例创建子实例时写入，用于拦截流程互相调用的死循环。
+     * 必须落库而不能用 ThreadLocal——子流程节点在另一个消费线程/节点上执行，线程上下文传不过去。
+     */
+    @Field("subflowDepth")
+    private Integer subflowDepth;
 
     public String getPlanId() {
         return planId;
@@ -446,6 +451,22 @@ public class Inst extends BaseEntity implements Serializable {
 
     public void setIdempotencyKey(String idempotencyKey) {
         this.idempotencyKey = idempotencyKey;
+    }
+
+    public Boolean getIdempotencyActive() {
+        return idempotencyActive;
+    }
+
+    public void setIdempotencyActive(Boolean idempotencyActive) {
+        this.idempotencyActive = idempotencyActive;
+    }
+
+    public Integer getSubflowDepth() {
+        return subflowDepth;
+    }
+
+    public void setSubflowDepth(Integer subflowDepth) {
+        this.subflowDepth = subflowDepth;
     }
 
     public String getFailReason() {
