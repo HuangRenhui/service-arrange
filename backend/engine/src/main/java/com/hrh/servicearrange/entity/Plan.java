@@ -27,6 +27,16 @@ public class Plan extends BaseEntity {
     private String owner;
     @Field("defaultTimeoutMs")
     private Long defaultTimeoutMs;
+    /**
+     * 灰度版本号（指向某一版快照）；为空表示不灰度。
+     */
+    @Field("grayVersion")
+    private Integer grayVersion;
+    /**
+     * 灰度流量百分比 0~100；0 或空表示全量走当前版本。
+     */
+    @Field("grayPercent")
+    private Integer grayPercent;
 
     public static final String STATUS_DRAFT = "DRAFT";
     public static final String STATUS_PUBLISHED = "PUBLISHED";
@@ -94,5 +104,21 @@ public class Plan extends BaseEntity {
 
     public void setDefaultTimeoutMs(Long defaultTimeoutMs) {
         this.defaultTimeoutMs = defaultTimeoutMs;
+    }
+
+    public Integer getGrayVersion() {
+        return grayVersion;
+    }
+
+    public void setGrayVersion(Integer grayVersion) {
+        this.grayVersion = grayVersion;
+    }
+
+    public Integer getGrayPercent() {
+        return grayPercent;
+    }
+
+    public void setGrayPercent(Integer grayPercent) {
+        this.grayPercent = grayPercent;
     }
 }
