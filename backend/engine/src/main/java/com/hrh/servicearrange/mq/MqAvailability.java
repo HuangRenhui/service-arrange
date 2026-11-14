@@ -61,6 +61,11 @@ public class MqAvailability {
             log.info("task dispatch mode=local, 跳过 MQ 启动探活（完全本地直连）");
             return;
         }
+        if (!MqBinderState.isEnabled()) {
+            //auto 模式启动探活失败：本进程没有 MQ 消费端，必须固定本地直连，不能再切回 MQ
+            log.warn("auto 模式启动探活失败，本进程不装配 MQ 消费端，固定本地直连；MQ 恢复后需重启进程切回");
+            return;
+        }
         boolean reachable = probeNow();
         if (reachable) {
             log.info("启动探活：MQ 可达，任务走 MQ 投递");
@@ -77,6 +82,10 @@ public class MqAvailability {
     public void start() {
         if (!dispatchProperties.needProbe()) {
             log.info("task dispatch mode=local, 不创建 MQ 探活（完全本地直连）");
+            return;
+        }
+        if (!MqBinderState.isEnabled()) {
+            //没有消费端时持续探活只会误切回 MQ 造成消息丢失，直接不启动探活线程
             return;
         }
         long interval = Math.max(1000L, dispatchProperties.getProbeIntervalMs());
@@ -97,7 +106,8 @@ public class MqAvailability {
     }
 
     public boolean isAvailable() {
-        return available.get();
+        //binder 未装配时不允许切回 MQ：没有消费端，投到 MQ 的任务会永久丢失
+        return MqBinderState.isEnabled() && available.get();
     }
 
     public String getLastError() {
@@ -120,6 +130,9 @@ public class MqAvailability {
      * 立即探活一次，返回当前是否可达
      */
     public boolean probeNow() {
+        if (!MqBinderState.isEnabled()) {
+            return false;
+        }
         String address = resolveAddress();
         String host;
         int port;

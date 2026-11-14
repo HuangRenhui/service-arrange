@@ -54,6 +54,12 @@ public class TaskDispatchProperties {
      */
     private int localThreads = 0;
 
+    /**
+     * 每个本地分片线程的等待队列容量：下游变慢时任务在此排队，满了由提交线程直接执行（背压），
+     * 不用无界队列，避免任务无限堆积把内存吃光
+     */
+    private int localQueueCapacity = 1024;
+
     public String normalizedMode() {
         if (mode == null) {
             return MODE_AUTO;

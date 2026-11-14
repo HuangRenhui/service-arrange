@@ -40,7 +40,10 @@ public class MqTaskResultListener {
     @Autowired
     private TaskProductor taskProductor;
 
-    @Autowired
+    /**
+     * zk.enabled=false 时不存在该 Bean：退化为进程内实例锁，多实例部署必须启用 ZK。
+     */
+    @Autowired(required = false)
     private CuratorFramework curatorFramework;
 
     @Autowired
@@ -63,6 +66,17 @@ public class MqTaskResultListener {
         Task.RetryRules retryRules = JSONUtil.toBean(jsonObject.getJSONObject("retryRules"), Task.RetryRules.class);
         if (StrUtil.isBlank(instId)) {
             taskProductor.ackTask(deliveryTag, channel, "ack, instId is empty:" + jsonObject);
+            return;
+        }
+        if (curatorFramework == null) {
+            log.warn("ZK 未启用，MQ 消费退化为进程内实例锁，多实例部署请开启 zk.enabled, instId={}", instId);
+            ReentrantLock localLock = instanceLock.lockOf(instId);
+            localLock.lock();
+            try {
+                taskResultConsumer.run(id, instId, state, outputs, retryRules, channel, deliveryTag, null);
+            } finally {
+                localLock.unlock();
+            }
             return;
         }
         String lockNode = null;

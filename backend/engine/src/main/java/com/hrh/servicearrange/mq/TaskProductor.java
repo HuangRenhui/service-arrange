@@ -35,7 +35,10 @@ public class TaskProductor {
     @Autowired
     private BackpressureProperties backpressure;
 
-    @Autowired
+    /**
+     * local 模式不装配 ZK 客户端（zk.enabled=false），释放锁时按无锁处理。
+     */
+    @Autowired(required = false)
     CuratorFramework curatorFramework;
 
     /**
@@ -52,6 +55,24 @@ public class TaskProductor {
     public void sendTaskResult(Task task) {
         taskDispatcher.dispatchResult(task);
         instLogDao.save(new InstLog(task.getInstId(), task.getPlanId(), task.getNodeId(), task.getId(), InstLog.LEVEL_INFO));
+    }
+
+    /**
+     * 本地重投结果消息：仅在无 MQ 通道的失败重试中使用。
+     *
+     * @param task 已保存的任务（携带原始结果与重试规则）
+     */
+    public void redispatchResultLocal(Task task) {
+        taskDispatcher.dispatchResultLocal(task);
+    }
+
+    /**
+     * 本地重投任务执行消息：仅在无 MQ 通道的失败重试中使用。
+     *
+     * @param task 已保存的任务（携带重试次数）
+     */
+    public void sendTaskRunLocal(Task task) {
+        taskDispatcher.dispatchRunLocal(task);
     }
 
     /**
@@ -135,7 +156,7 @@ public class TaskProductor {
     }
 
     private void releaseLockIfHeld(String instId, String lockNode) {
-        if (StrUtil.isEmpty(instId) || StrUtil.isEmpty(lockNode)) {
+        if (curatorFramework == null || StrUtil.isEmpty(instId) || StrUtil.isEmpty(lockNode)) {
             return;
         }
         try {

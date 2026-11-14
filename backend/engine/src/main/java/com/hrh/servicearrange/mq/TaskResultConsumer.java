@@ -20,6 +20,7 @@ import com.hrh.servicearrange.entity.Inst;
 import com.hrh.servicearrange.entity.InstLog;
 import com.hrh.servicearrange.entity.NodeLoopInfo;
 import com.hrh.servicearrange.entity.Task;
+import com.hrh.servicearrange.utils.MetricsRegistry;
 import com.hrh.servicearrange.executor.ErrorClass;
 import com.hrh.servicearrange.parser.DslParser;
 import com.hrh.servicearrange.parser.annotation.CellType;
@@ -51,6 +52,8 @@ public class TaskResultConsumer {
     @Autowired
     private TaskProductor taskProductor;
 
+    @Autowired
+    private MetricsRegistry metricsRegistry;
     @Autowired
     private TaskDao taskDao;
     @Autowired
@@ -87,11 +90,24 @@ public class TaskResultConsumer {
      * @param lockNode
      */
     public void run(String id, String instId, String state, Task.Result outputs, Task.RetryRules retryRules, Channel channel, Long deliveryTag, String lockNode) {
+        try {
+            doRun(id, instId, state, outputs, retryRules, channel, deliveryTag, lockNode);
+        } catch (Exception e) {
+            //任何未捕获异常都进入统一失败处理：MQ 模式 nack 重投，本地模式重新入队，超上限终止实例
+            handleFailure(id, instId, state, outputs, retryRules, channel, deliveryTag, lockNode, e);
+        }
+    }
+
+    /**
+     * 结果推进主体。
+     */
+    private void doRun(String id, String instId, String state, Task.Result outputs, Task.RetryRules retryRules, Channel channel, Long deliveryTag, String lockNode) {
         if (StringUtils.isEmpty(id) || StringUtils.isEmpty(instId) || StringUtils.isEmpty(state)) {
             taskProductor.ackTask(instId, deliveryTag, channel,
                     "id/instId/state can't be null:id=" + id + ",instId=" + instId + ",state=" + state, lockNode);
             return;
         }
+        metricsRegistry.increment(MetricsRegistry.TASK_STARTED);
         //下一个运行节点集合
         List<Task> nextTasks = new ArrayList<>();
         //找到当前任务
@@ -105,6 +121,9 @@ public class TaskResultConsumer {
             taskProductor.ackTask(instId, deliveryTag, channel, "do ack! inst not find:" + instId, lockNode);
             return;
         } else if (Inst.STATE_SUSPEND.equals(inst.getState())) {
+            if (inst.getSuspendNodes() == null) {
+                inst.setSuspendNodes(new LinkedHashSet<>());
+            }
             inst.getSuspendNodes().add(task.getNodeName() + "|" + task.getLoopTimes());
             instDao.save(inst);
             taskProductor.ackTask(instId, deliveryTag, channel, "do ack! inst is suspend:" + instId, lockNode);
@@ -113,8 +132,10 @@ public class TaskResultConsumer {
             taskProductor.ackTask(instId, deliveryTag, channel, "do ack! inst is cancel:" + instId, lockNode);
             return;
         }
-        //重试次数超过上限，强制 ack 丢弃，避免毒消息永久占用消费线程
+        //重试次数超过上限：转死信留档、终止实例后强制 ack，避免毒消息永久占用消费线程或实例永久悬挂
         if (task.getStateNackTimes() != null && task.getStateNackTimes() >= backpressure.getMaxHandleTimes()) {
+            metricsRegistry.increment(MetricsRegistry.DEAD_LETTER);
+            abandon(task, instId, new IllegalStateException("stateNackTimes 达到上限 " + backpressure.getMaxHandleTimes()));
             taskProductor.ackTask(instId, deliveryTag, channel, "stateNackTimes>=" + backpressure.getMaxHandleTimes() + ",this message may never be ack,force ack this message", lockNode);
             return;
         }
@@ -143,12 +164,15 @@ public class TaskResultConsumer {
         if (state.equals(Task.STATE_SKIP)) {
             inst.getSkipNodes().add(task.getNodeId());
         } else if (state.equals(Task.STATE_SUCCESS)) {
+            metricsRegistry.increment(MetricsRegistry.TASK_SUCCESS);
             inst.getSuccessNodes().add(task.getNodeId());
         } else if (state.equals(Task.STATE_FAIL)) {
+            metricsRegistry.increment(MetricsRegistry.TASK_FAIL);
             inst.getFailNodes().add(task.getNodeId());
             inst.setState(Inst.STATE_FAIL);
             inst.setFailReason((task.getNodeName() == null ? task.getNodeId() : task.getNodeName()) + " failed");
             inst.setEndDate(new Date());
+            releaseIdempotency(inst);
         }
         instDao.save(inst);
         task.setRetryRules(retryRules);
@@ -248,6 +272,8 @@ public class TaskResultConsumer {
                         inst.setOutputs(task.getOutputs());
                     } else {
                         inst.setState(Inst.STATE_FAIL);
+                        inst.setFailReason("结束节点状态为 " + state);
+                        releaseIdempotency(inst);
                     }
                     instDao.save(inst);
                     taskProductor.ackTask(instId, deliveryTag, channel, "end node finished, do ack.", lockNode);
@@ -337,6 +363,7 @@ public class TaskResultConsumer {
                             nextTasks.add(t);
                         } else if (cell != null) {
                             inst.setState(Inst.STATE_FAIL);
+                            releaseIdempotency(inst);
                             instDao.save(inst);
                         }
                     }
@@ -408,14 +435,80 @@ public class TaskResultConsumer {
             inst.getWaitingNodes().remove(task.getNodeId());
             taskProductor.ackTask(instId, deliveryTag, channel, "send next task success, do ack.", lockNode);
         } catch (Exception e) {
+            //抛出交给统一失败处理：MQ 模式累计次数后 nack，本地模式重新入队；避免本地无通道时静默丢失
             log.error("send next task fail, instId={}, taskId={}", instId,
                     task == null ? null : task.getId(), e);
-            inst.setState(Inst.STATE_FAIL);
-            instDao.save(inst);
-            taskProductor.nAckTask(instId, deliveryTag, channel, "before send next task fail, do nack.", lockNode);
+            throw new RuntimeException("send next task fail: " + e.getMessage(), e);
         } finally {
             log.debug("send next task finished, instId={}, taskId={}", inst.getId(),
                     task == null ? null : task.getId());
+        }
+    }
+
+    /**
+     * 结果消息处理失败的统一兜底：累计次数后重投；超过上限则终止实例并对消息强制 ack，防止毒消息无限循环。
+     */
+    private void handleFailure(String id, String instId, String state, Task.Result outputs, Task.RetryRules retryRules,
+                               Channel channel, Long deliveryTag, String lockNode, Exception e) {
+        log.error("处理任务结果失败, taskId={}, instId={}, transport={}", id, instId,
+                channel == null ? "local" : "mq", e);
+        Task task = StringUtils.isEmpty(id) ? null : taskDao.findById(id).orElse(null);
+        if (task == null) {
+            taskProductor.ackTask(instId, deliveryTag, channel, "task not found on failure, do ack.", lockNode);
+            return;
+        }
+        int times = task.getStateNackTimes() == null ? 0 : task.getStateNackTimes();
+        int next = times + 1;
+        task.setStateNackTimes(next);
+        taskDao.save(task);
+        if (next >= backpressure.getMaxHandleTimes()) {
+            metricsRegistry.increment(MetricsRegistry.DEAD_LETTER);
+            abandon(task, instId, e);
+            taskProductor.ackTask(instId, deliveryTag, channel,
+                    "stateNackTimes>=" + backpressure.getMaxHandleTimes() + ", abandon and ack.", lockNode);
+            return;
+        }
+        if (channel != null) {
+            //MQ 模式：requeue 重新消费，次数由 stateNackTimes 控制
+            taskProductor.nAckTask(instId, deliveryTag, channel, "handle result fail, nack and retry.", lockNode);
+            return;
+        }
+        //本地直连：没有 MQ 通道，按原结果消息重新入本地队列
+        task.setState(state);
+        task.setOutputs(outputs);
+        task.setRetryRules(retryRules);
+        taskDao.save(task);
+        taskProductor.redispatchResultLocal(task);
+    }
+
+    /**
+     * 放弃一条无法处理的消息：任务置失败、实例置失败（已成功/已取消的不覆盖），并释放幂等占位。
+     */
+    private void abandon(Task task, String instId, Exception cause) {
+        String reason = "任务结果处理连续失败，已放弃：" + (cause == null ? "未知原因" : cause.getMessage());
+        task.setState(Task.STATE_FAIL);
+        task.setErrorClass(ErrorClass.FATAL.name());
+        task.setErrorCode("RESULT_HANDLE_ABANDONED");
+        task.setErrorMessage(reason);
+        taskDao.save(task);
+        Inst inst = StringUtils.isEmpty(instId) ? null : instDao.findById(instId).orElse(null);
+        if (inst != null && !Inst.STATE_SUCCESS.equals(inst.getState()) && !Inst.STATE_CANCEL.equals(inst.getState())) {
+            inst.setState(Inst.STATE_FAIL);
+            inst.setFailReason(reason);
+            inst.setEndDate(new Date());
+            releaseIdempotency(inst);
+            instDao.save(inst);
+        }
+        instLogDao.save(new InstLog(task.getInstId(), task.getPlanId(), task.getNodeId(), task.getId(),
+                InstLog.LEVEL_ERRO, reason));
+    }
+
+    /**
+     * 失败/取消是终态：释放幂等占位，允许使用同一幂等键重跑。
+     */
+    private void releaseIdempotency(Inst inst) {
+        if (inst != null && !StringUtils.isEmpty(inst.getIdempotencyKey())) {
+            inst.setIdempotencyActive(false);
         }
     }
 

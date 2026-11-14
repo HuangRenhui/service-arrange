@@ -2,7 +2,6 @@ package com.hrh.servicearrange.mq;
 
 import org.springframework.stereotype.Component;
 
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -17,11 +16,24 @@ import java.util.concurrent.locks.ReentrantLock;
 public class InstanceLock {
 
     /**
-     * 实例锁 map。实例数量有限，锁对象很小；如需长期运行可增加过期清理。
+     * 固定数量的锁槽（分段锁）：实例 id 按哈希固定落到某一槽，避免按实例数无限累积锁对象。
+     * 极少数不同实例落到同一槽时只会短暂排队，不影响正确性。
      */
-    private final ConcurrentHashMap<String, ReentrantLock> locks = new ConcurrentHashMap<>();
+    private static final int STRIPES = 1024;
 
+    private final ReentrantLock[] locks = new ReentrantLock[STRIPES];
+
+    public InstanceLock() {
+        for (int i = 0; i < STRIPES; i++) {
+            locks[i] = new ReentrantLock();
+        }
+    }
+
+    /**
+     * 取实例对应的锁槽。
+     */
     public ReentrantLock lockOf(String instId) {
-        return locks.computeIfAbsent(String.valueOf(instId), key -> new ReentrantLock());
+        int hash = instId == null ? 0 : instId.hashCode();
+        return locks[Math.floorMod(hash, STRIPES)];
     }
 }
