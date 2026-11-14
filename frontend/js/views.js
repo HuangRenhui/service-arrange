@@ -71,7 +71,7 @@
       grid.innerHTML = list.map(function (i) {
         var st = i.lastRunState || 'WAITE';
         var nodeCount = (i.cells || []).filter(function (c) { return !DslValidator.isEdge(c.cellType); }).length;
-        return '<div class="inst-card st-' + st + '" data-id="' + i.id + '">'
+        return '<div class="inst-card st-' + st + '" data-id="' + esc(i.id) + '">'
           + '<div class="ic-head">'
           + '<span class="ic-name">' + esc(i.name) + '</span>'
           + '<span class="state-badge st-' + st + '">' + stateName(st) + '</span>'
@@ -349,7 +349,7 @@
     rdPort: function (nodeId, nodes, isOut) {
       var n = nodes.filter(function (x) { return x.id === nodeId; })[0];
       if (!n) return null;
-      var el = document.querySelector('#rdNodesLayer .node[data-rid="' + nodeId + '"]');
+      var el = document.querySelector('#rdNodesLayer .node[data-rid="' + cssEsc(nodeId) + '"]');
       var w = el ? el.offsetWidth : 160;
       var h = el ? el.offsetHeight : 62;
       return { x: (n.x || 0) + (isOut ? w : 0), y: (n.y || 0) + h / 2 };
@@ -1263,7 +1263,7 @@
         var delBtn = builtin
           ? '<button class="ic-btn" data-act="del" disabled title="内置算子不可删除">删除</button>'
           : '<button class="ic-btn danger" data-act="del">删除</button>';
-        return '<div class="op-card t-' + o.opType + '" data-id="' + o.id + '">'
+        return '<div class="op-card t-' + o.opType + '" data-id="' + esc(o.id) + '">'
           + '<div class="oc-head">'
           + '<span class="oc-ico" style="background:' + t.color + '">' + t.icon + '</span>'
           + '<span class="oc-meta">'
@@ -1514,6 +1514,14 @@
     return String(s === null || s === undefined ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  /** CSS 选择器转义：节点 id 来自 DSL，直接拼进 querySelector 会被引号/方括号破坏 */
+  function cssEsc(s) {
+    s = String(s === null || s === undefined ? '' : s);
+    if (global.CSS && typeof global.CSS.escape === 'function') {
+      return global.CSS.escape(s);
+    }
+    return s.replace(/["\\\]\[#.:>+~*^$|=()\s]/g, '\\$&');
   }
 
   global.Instances = Instances;

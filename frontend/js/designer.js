@@ -408,7 +408,7 @@
           /* 松手时吸附到网格，并同步 DOM 位置 */
           if (dragged) {
             self.snapNode(dragged);
-            var del = self.nodesLayer.querySelector('.node[data-id="' + dragged.id + '"]');
+            var del = self.nodesLayer.querySelector('.node[data-id="' + cssEsc(dragged.id) + '"]');
             if (del) { del.style.left = dragged.x + 'px'; del.style.top = dragged.y + 'px'; }
             self.renderEdges();
           }
@@ -816,7 +816,9 @@
           + '<textarea rows="10" class="code-editor" spellcheck="false" data-opfield="sql"'
           + ' placeholder="SELECT id, name FROM t_user WHERE id = #{userId}">'
           + esc(op.sql || '') + '</textarea>'
-          + '<div class="tip">支持 <code>#{参数名}</code> 占位，运行期由编排传入。</div></div>';
+          + '<div class="tip">支持 <code>#{参数名}</code> 占位，运行期由编排传入。'
+          + '服务端默认只读（<code>task.sql.read-only=true</code>），仅允许 SELECT/WITH/SHOW/EXPLAIN/DESC；'
+          + '需要写入时必须由管理员关闭只读并改用专用账号。</div></div>';
 
       } else if (t === 'shell') {
         html += field('算子名称', '<input type="text" data-opfield="name" value="' + esc(op.name || '') + '">');
@@ -1234,7 +1236,7 @@
 
       /* 仅切换选中样式，保持 DOM 元素实例稳定 */
       if (prev && prev !== id) {
-        var prevEl = this.nodesLayer.querySelector('.node[data-id="' + prev + '"]');
+        var prevEl = this.nodesLayer.querySelector('.node[data-id="' + cssEsc(prev) + '"]');
         if (prevEl) prevEl.classList.remove('selected');
         var prevEdge = this.edgesLayer.querySelector('.edge-hit.selected');
         if (prevEdge) prevEdge.classList.remove('selected');
@@ -1256,7 +1258,7 @@
         if (el.dataset.id !== id) el.classList.remove('selected');
       });
       if (id) {
-        var el = this.nodesLayer.querySelector('.node[data-id="' + id + '"]');
+        var el = this.nodesLayer.querySelector('.node[data-id="' + cssEsc(id) + '"]');
         if (el) el.classList.add('selected');
       }
       if (this.edgesLayer) {
@@ -1419,7 +1421,7 @@
         /* 坐标兜底：历史数据可能缺 x/y，直接拼进 style 会得到 "undefinedpx" */
         if (!isFinite(n.x)) n.x = 0;
         if (!isFinite(n.y)) n.y = 0;
-        return '<div class="node' + sel + '" data-id="' + n.id + '" '
+        return '<div class="node' + sel + '" data-id="' + esc(n.id) + '" '
           + 'style="left:' + n.x + 'px;top:' + n.y + 'px">'
           + '<div class="node-accent" style="background:' + ps.color + '"></div>'
           + '<div class="node-main">'
@@ -1440,7 +1442,7 @@
 
       /* 上一帧标记为拖拽中的节点，重建 DOM 后补回 dragging 类 */
       if (this._drag) {
-        var dragEl = this.nodesLayer.querySelector('.node[data-id="' + this._drag.id + '"]');
+        var dragEl = this.nodesLayer.querySelector('.node[data-id="' + cssEsc(this._drag.id) + '"]');
         if (dragEl) dragEl.classList.add('dragging');
       }
 
@@ -1458,7 +1460,7 @@
           self._drag = { id: id, sx: e.clientX, sy: e.clientY, ox: cell.x, oy: cell.y };
           self.select(id);
 
-          var fresh = self.nodesLayer.querySelector('.node[data-id="' + id + '"]');
+          var fresh = self.nodesLayer.querySelector('.node[data-id="' + cssEsc(id) + '"]');
           if (fresh) fresh.classList.add('dragging');
 
           e.preventDefault();
@@ -1557,7 +1559,7 @@
       var oy = isFinite(d.oy) ? d.oy : 0;
       cell.x = Math.round(ox + (e.clientX - d.sx) / scale);
       cell.y = Math.round(oy + (e.clientY - d.sy) / scale);
-      var el = this.nodesLayer.querySelector('.node[data-id="' + d.id + '"]');
+      var el = this.nodesLayer.querySelector('.node[data-id="' + cssEsc(d.id) + '"]');
       if (el) { el.style.left = cell.x + 'px'; el.style.top = cell.y + 'px'; }
       /* 位置变化不影响尺寸缓存，直接重画连线即可 */
       this.renderEdges();
@@ -1695,7 +1697,7 @@
       var cached = this._sizeCache[nodeId];
       if (cached && cached.w > 0 && cached.h > 0) return cached;
 
-      var el = this.nodesLayer.querySelector('.node[data-id="' + nodeId + '"]');
+      var el = this.nodesLayer.querySelector('.node[data-id="' + cssEsc(nodeId) + '"]');
       var w = 0, h = 0;
       if (el) {
         w = el.offsetWidth;
@@ -2703,6 +2705,14 @@
     return String(s === null || s === undefined ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  /** CSS 选择器转义：节点 id 来自 DSL，直接拼进 querySelector 会被引号/方括号破坏 */
+  function cssEsc(s) {
+    s = String(s === null || s === undefined ? '' : s);
+    if (global.CSS && typeof global.CSS.escape === 'function') {
+      return global.CSS.escape(s);
+    }
+    return s.replace(/["\\\]\[#.:>+~*^$|=()\s]/g, '\\$&');
   }
   function trunc(s, n) { s = String(s); return s.length > n ? s.slice(0, n) + '…' : s; }
   function toStr(v) { return v === null || v === undefined ? '' : String(v); }

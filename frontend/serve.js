@@ -29,9 +29,10 @@ const server = http.createServer(function (req, res) {
   }
   if (urlPath === '/') urlPath = '/index.html';
 
-  const filePath = path.join(ROOT, urlPath);
-  /* 防目录穿越 */
-  if (!filePath.startsWith(ROOT)) {
+  /* 防目录穿越：用 relative 判断，startsWith 会被 /../frontendX 这类同前缀目录绕过 */
+  const filePath = path.resolve(ROOT, '.' + urlPath);
+  const relative = path.relative(ROOT, filePath);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
     res.writeHead(403); res.end('Forbidden'); return;
   }
 
@@ -46,7 +47,19 @@ const server = http.createServer(function (req, res) {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': 'no-cache'
     });
-    fs.createReadStream(filePath).pipe(res);
+    const stream = fs.createReadStream(filePath);
+    /* 读流异常必须有监听，否则 unhandled 'error' 会让整个静态服务器进程退出 */
+    stream.on('error', function (streamErr) {
+      console.error('read file fail: ' + filePath + ' - ' + streamErr.message);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('500 Read Error');
+      } else {
+        res.destroy();
+      }
+    });
+    res.on('close', function () { stream.destroy(); });
+    stream.pipe(res);
   });
 });
 

@@ -606,7 +606,9 @@
     var drawer = document.getElementById('apiDrawer');
 
     function open() {
-      document.getElementById('apiBase').value = Store.getSettings().apiBase || '';
+      var s = Store.getSettings();
+      document.getElementById('apiBase').value = s.apiBase || '';
+      document.getElementById('apiKey').value = s.apiKey || '';
       mask.classList.add('open'); drawer.classList.add('open');
     }
     function close() { mask.classList.remove('open'); drawer.classList.remove('open'); }
@@ -618,6 +620,7 @@
     document.getElementById('btnApiSave').onclick = function () {
       var s = Store.getSettings();
       s.apiBase = document.getElementById('apiBase').value.trim();
+      s.apiKey = document.getElementById('apiKey').value.trim();
       Store.setSettings(s);
       UI.toast('接口地址已保存', 'ok');
       close();
@@ -626,6 +629,7 @@
     document.getElementById('btnApiTest').onclick = function () {
       var s = Store.getSettings();
       s.apiBase = document.getElementById('apiBase').value.trim();
+      s.apiKey = document.getElementById('apiKey').value.trim();
       Store.setSettings(s);
       UI.toast('正在检测…');
       checkApi(true);

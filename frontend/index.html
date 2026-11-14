@@ -429,6 +429,14 @@
           留空则使用当前页面同源地址。
         </p>
       </div>
+      <div class="form-row form-row-col">
+        <label>API Key</label>
+        <input id="apiKey" type="password" placeholder="后端 security.api-key，留空表示不鉴权" autocomplete="off">
+        <p class="hint">
+          后端开启 <code>security.api-key</code> 后必填，请求会带上 <code>X-API-Key</code> 头。<br>
+          仅保存在当前浏览器本地。
+        </p>
+      </div>
       <div class="form-actions">
         <button class="btn btn-primary" id="btnApiSave">保存</button>
         <button class="btn" id="btnApiTest">连通性检测</button>

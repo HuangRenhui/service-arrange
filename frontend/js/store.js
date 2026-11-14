@@ -713,7 +713,7 @@
   }
 
   /* ============ 接口设置 ============ */
-  function getSettings() { return readJSON(K.SETTINGS, { apiBase: '' }); }
+  function getSettings() { return readJSON(K.SETTINGS, { apiBase: '', apiKey: '' }); }
   function setSettings(s) { writeJSON(K.SETTINGS, s); }
 
   /* ============ 环境配置 ============

@@ -30,22 +30,60 @@
 
   function request(path, options, timeoutMs) {
     var opt = options || {};
+    /* 生产开启 security.api-key 后所有接口都要求鉴权，统一在此注入，避免逐个调用点遗漏 */
+    var apiKey = (Store.getSettings().apiKey || '').trim();
+    if (apiKey) {
+      var headers = new Headers(opt.headers || {});
+      if (!headers.has('X-API-Key')) headers.set('X-API-Key', apiKey);
+      opt.headers = headers;
+    }
     var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     if (ctrl) opt.signal = ctrl.signal;
     var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, timeoutMs || 15000);
     return fetch(url(path), opt).then(function (res) {
       clearTimeout(timer);
+      /* 列表接口用响应头回传总数，供翻页拉全量 */
+      var totalHeader = null;
+      try { totalHeader = res.headers.get('X-Total-Count'); } catch (e) { totalHeader = null; }
+      var totalCount = totalHeader === null ? null : parseInt(totalHeader, 10);
       return res.text().then(function (text) {
         var body;
         try { body = text ? JSON.parse(text) : null; } catch (e) { body = text; }
         var msg;
         if (body && typeof body === 'object' && body.code !== undefined && Object.prototype.hasOwnProperty.call(body, 'data')) {
           msg = body.msg;
-          return { ok: res.ok && body.code >= 200 && body.code < 400, status: res.status, body: body.data, msg: msg, raw: body };
+          return { ok: res.ok && body.code >= 200 && body.code < 400, status: res.status, body: body.data, msg: msg, raw: body, total: totalCount };
         }
-        return { ok: res.ok, status: res.status, body: body };
+        return { ok: res.ok, status: res.status, body: body, total: totalCount };
       });
     }, function (err) { clearTimeout(timer); throw err; });
+  }
+
+  /**
+   * 分页拉全量：后端列表接口默认每页 50 条、上限 200，超过会被静默截断；
+   * 这里按 X-Total-Count 循环翻页，保证前端拿到完整列表（20 页上限防止异常数据导致死循环）。
+   *
+   * @param {string} path   请求路径，可已带 query
+   * @param {object} options fetch 选项
+   * @param {number} size   每页条数（后端上限 200）
+   */
+  function requestAll(path, options, size) {
+    var pageSize = Math.min(200, Math.max(1, size || 200));
+    var sep = path.indexOf('?') >= 0 ? '&' : '?';
+    var all = [];
+    function step(page) {
+      return request(path + sep + 'page=' + page + '&size=' + pageSize, options).then(function (res) {
+        if (!res.ok) return res;
+        var list = res.body || [];
+        all = all.concat(list);
+        var total = typeof res.total === 'number' && !isNaN(res.total) ? res.total : null;
+        if (total === null || all.length >= total || list.length === 0 || page >= 20) {
+          return { ok: true, status: res.status, body: all, total: all.length };
+        }
+        return step(page + 1);
+      });
+    }
+    return step(1);
   }
 
   function useRemote() {
@@ -74,7 +112,7 @@
   var InstanceApi = {
     list: function () {
       if (!useRemote()) return Promise.resolve({ ok: true, body: Store.listInstances(), local: true });
-      return request('/plan/list', { method: 'GET' }).then(function (res) {
+      return requestAll('/plan/list', { method: 'GET' }).then(function (res) {
         if (!res.ok) return { ok: true, body: Store.listInstances(), local: true, msg: res.msg };
         var list = (res.body || []).map(planToInstance);
         return { ok: true, body: list };
@@ -269,7 +307,7 @@
   var RunApi = {
     list: function (instId) {
       if (!useRemote()) return Promise.resolve({ ok: true, body: Store.listRuns(instId), local: true });
-      return request('/inst/list?planId=' + encodeURIComponent(instId), { method: 'GET' }).then(function (res) {
+      return requestAll('/inst/list?planId=' + encodeURIComponent(instId), { method: 'GET' }).then(function (res) {
         if (!res.ok) return { ok: true, body: Store.listRuns(instId), local: true };
         return { ok: true, body: res.body || [] };
       }).catch(function () {
@@ -292,11 +330,11 @@
   var LogApi = {
     listByRun: function (runId) {
       if (!useRemote()) return Promise.resolve({ ok: true, body: [], local: true });
-      return request('/instlog/list?instId=' + encodeURIComponent(runId), { method: 'GET' });
+      return requestAll('/instlog/list?instId=' + encodeURIComponent(runId), { method: 'GET' }, 200);
     },
     listByNode: function (runId, nodeId) {
       if (!useRemote()) return Promise.resolve({ ok: true, body: [], local: true });
-      return request('/instlog/list?instId=' + encodeURIComponent(runId) + '&nodeId=' + encodeURIComponent(nodeId), { method: 'GET' });
+      return requestAll('/instlog/list?instId=' + encodeURIComponent(runId) + '&nodeId=' + encodeURIComponent(nodeId), { method: 'GET' }, 200);
     }
   };
 

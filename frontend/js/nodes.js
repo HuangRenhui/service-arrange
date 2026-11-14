@@ -87,6 +87,30 @@
       ]
     },
 
+    /* 子流程：把另一条已发布流程当作当前流程的一个节点执行 */
+    {
+      cellType: 'node_inner_subflow', name: '子流程', cat: 'basic', kind: 'node', icon: '⧉',
+      desc: '拉起另一条流程作为本节点执行，可配置入参与失败策略',
+      defaultData: function () {
+        return {
+          planId: '',
+          params: '{}',
+          failOnChildFail: 'true',
+          sync: 'true'
+        };
+      },
+      schema: [
+        { key: 'planId', label: '子流程', type: 'text',
+          hint: '目标流程的 planId（可在流程列表中查看）' },
+        { key: 'params', label: '入参', type: 'textarea',
+          hint: 'JSON 对象，作为子流程开始节点的入参' },
+        { key: 'failOnChildFail', label: '子流程失败时本节点失败', type: 'select',
+          options: ['true', 'false'] },
+        { key: 'sync', label: '同步等待子流程结果', type: 'select',
+          options: ['true', 'false'] }
+      ]
+    },
+
     /* 连线 */
     {
       cellType: 'edge_common', name: '普通线', cat: 'edge', kind: 'edge', icon: '→',
