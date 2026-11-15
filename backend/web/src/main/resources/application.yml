@@ -19,9 +19,10 @@ spring:
           environment:
             spring:
               rabbitmq:
-                addresses: 10.30.14.84:5672
-                password: admin
-                username: gac2025@ds.cn
+                #敏感信息不落仓库：基础配置只连本机，生产用 application-prod.yml 的环境变量覆盖
+                addresses: ${SA_MQ_ADDRESSES:127.0.0.1:5672}
+                password: ${SA_MQ_PASSWORD:guest}
+                username: ${SA_MQ_USERNAME:guest}
           type: rabbit
       bindings:
         output_channel:
@@ -65,20 +66,23 @@ spring:
             consumer:
               acknowledge-mode: manual
               binding-routing-key: ${task.run_queue_name}
-  #mongodb配置
+  #mongodb配置：基础配置只连本机，生产用 spring.data.mongodb.uri 或环境变量覆盖
   data:
     mongodb:
-      database: admin
-      host: 8.129.116.16
-      password: 123456
-      port: 27017
-      username: admin
+      #标准连接串优先级最高：填写后忽略下面的 host/port/username/password，库名也从 URI 路径解析
+      uri: ${SA_MONGO_URI:}
+      database: ${SA_MONGO_DATABASE:admin}
+      host: ${SA_MONGO_HOST:127.0.0.1}
+      port: ${SA_MONGO_PORT:27017}
+      #如需账号密码认证，请直接使用 uri（mongodb://user:pass@host:port/db?authSource=admin）
       #连接池与超时：避免线程长期阻塞在数据库IO上
       connections-per-host: 50
       connect-timeout: 5000
       socket-timeout: 30000
       max-wait-time: 5000
       max-idle-time: 60000
+      #节点选择超时：DB 不可达时 /health 在 3s 内返回 503，而不是默认的 30s
+      server-selection-timeout: ${SA_MONGO_SERVER_SELECTION_TIMEOUT:3000}
   #指定打包环境
   profiles:
     active: jar
@@ -93,12 +97,19 @@ servea:
 
 #zk配置
 zk:
-  session-timeout: 5000
-  url: 8.129.116.16:2181
+  #为 false 时不创建 Curator 客户端，流程准入降级为库内状态校验（local 单机联调使用）
+  enabled: true
+  #会话超时与建连超时，单位毫秒；会话过短会在网络抖动时丢失临时锁节点
+  session-timeout: 60000
+  connection-timeout: 15000
+  url: ${SA_ZK_URL:127.0.0.1:2181}
 
 task:
   result_queue_name: /task/result
   run_queue_name: /task/run
+  #脚本算子等同在宿主机执行任意命令，默认关闭；本地联调在 application-local.yml 打开
+  script:
+    enabled: false
   #任务投递：mq=只走 RabbitMQ；local=只走进程内直连（不创建任何 MQ 连接）；auto=优先 MQ，连不上自动降级本地，恢复后自动切回
   dispatch:
     mode: auto
@@ -108,7 +119,7 @@ task:
     probe-interval-ms: 10000
     probe-timeout-ms: 1000
     #探活地址，缺省从 binder 的 rabbitmq.addresses 或 spring.rabbitmq.* 推导
-    #address: 10.30.14.84:5672
+    #address: 127.0.0.1:5672
     #本地直连分片线程数，0=按 CPU 自动（cpu*2，最小 4）；同一实例固定落在同一分片，保证串行
     local-threads: 0
   #消费端并发与背压保护

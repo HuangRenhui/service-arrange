@@ -36,7 +36,15 @@ public class PlanRunLock {
      */
     private static final int CONNECT_WAIT_MS = 500;
 
-    @Autowired
+    /**
+     * 读取属主失败时的哨兵值：语义是「未知」，绝不能当作陈旧锁清理，否则会误删他人持有的锁。
+     */
+    private static final String UNKNOWN_OWNER = "__READ_FAILED__";
+
+    /**
+     * local 模式不装配 ZK 客户端（zk.enabled=false），此时所有抢锁请求直接走库内状态兜底。
+     */
+    @Autowired(required = false)
     private CuratorFramework curatorFramework;
 
     @Autowired
@@ -116,6 +124,9 @@ public class PlanRunLock {
      * ZK 未连接时最多等待 {@link #CONNECT_WAIT_MS} 毫秒，避免 create/delete 卡在默认 15s 连接超时上
      */
     private boolean ensureConnected() {
+        if (curatorFramework == null) {
+            return false;
+        }
         try {
             if (curatorFramework.getZookeeperClient().isConnected()) {
                 return true;
@@ -138,15 +149,19 @@ public class PlanRunLock {
         } catch (KeeperException.NoNodeException e) {
             return null;
         } catch (Exception e) {
-            log.debug("读取准入锁属主失败, path={}, msg={}", path, e.getMessage());
-            return "";
+            log.warn("读取准入锁属主失败，无法判定是否陈旧，跳过清理, path={}, msg={}", path, e.getMessage());
+            return UNKNOWN_OWNER;
         }
     }
 
     /**
-     * 陈旧锁判定：属主为空、实例已不存在、或实例已是终态，都可以被新请求清理
+     * 陈旧锁判定：属主为空、实例已不存在、或实例已是终态，都可以被新请求清理。
+     * 读取失败（未知属主）时保守判定为未陈旧，避免误删他人锁。
      */
     private boolean isStale(String owner) {
+        if (UNKNOWN_OWNER.equals(owner)) {
+            return false;
+        }
         if (StrUtil.isBlank(owner)) {
             return true;
         }

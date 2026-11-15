@@ -1,0 +1,38 @@
+# 生产 profile：所有敏感信息与地址来自环境变量/外部配置，不在仓库里落明文
+# 启动：java -jar service-arrange.jar --spring.profiles.active=prod
+# 也可用 --spring.config.additional-location=/etc/service-arrange/application-prod.yml 外置覆盖
+spring:
+  data:
+    mongodb:
+      uri: ${SA_MONGO_URI}
+  cloud:
+    stream:
+      binders:
+        rabbit_cluster:
+          environment:
+            spring:
+              rabbitmq:
+                addresses: ${SA_MQ_ADDRESSES}
+                username: ${SA_MQ_USERNAME}
+                password: ${SA_MQ_PASSWORD}
+
+zk:
+  url: ${SA_ZK_URL}
+
+task:
+  dispatch:
+    # mq=只走 RabbitMQ；local=进程内直连；auto=优先 MQ，连不上降级本地
+    mode: ${SA_MQ_MODE:auto}
+  script:
+    # 脚本算子等同宿主机执行任意命令，默认关闭；确需使用请显式置 true 并收紧白名单与关键字
+    enabled: ${SA_SCRIPT_ENABLED:false}
+
+security:
+  # 生产必须设置；为空则等同关闭鉴权
+  api-key: ${SA_API_KEY:}
+  # 强制校验：api-key 为空时直接启动失败，避免漏配后接口裸奔
+  require-api-key: ${SA_REQUIRE_API_KEY:true}
+  # 收敛为前端实际域名，多个用逗号分隔
+  cors-origins: ${SA_CORS_ORIGINS:}
+  # /metrics 供 Prometheus 无鉴权抓取（只含进程内计数，不含业务数据）
+  white-list: /health,/metrics,/error
