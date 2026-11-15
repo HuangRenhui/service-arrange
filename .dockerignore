@@ -1,0 +1,12 @@
+# 构建上下文排除：避免本地编译产物、依赖与运行数据被打进镜像
+**/target
+**/*.log
+.git
+.idea
+.vscode
+.trae
+data
+node_modules
+frontend/node_modules
+docs
+*.md

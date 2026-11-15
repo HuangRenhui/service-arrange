@@ -1,0 +1,84 @@
+version: "3.8"
+
+# 一键拉起完整依赖：MongoDB + RabbitMQ + ZooKeeper + 应用
+# 用法：docker compose up -d
+services:
+  mongo:
+    image: mongo:4.4
+    container_name: sa-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${SA_MONGO_USER:-sa}
+      MONGO_INITDB_ROOT_PASSWORD: ${SA_MONGO_PASSWORD:-change-me}
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongo", "--eval", "db.adminCommand('ping')"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3.8-management
+    container_name: sa-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${SA_MQ_USER:-sa}
+      RABBITMQ_DEFAULT_PASS: ${SA_MQ_PASSWORD:-change-me}
+    volumes:
+      - mq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  zookeeper:
+    image: zookeeper:3.5
+    container_name: sa-zk
+    restart: unless-stopped
+    ports:
+      - "2181:2181"
+    volumes:
+      - zk-data:/data
+
+  app:
+    build: .
+    container_name: sa-app
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      zookeeper:
+        condition: service_started
+    ports:
+      - "8082:8082"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SA_MONGO_URI: mongodb://${SA_MONGO_USER:-sa}:${SA_MONGO_PASSWORD:-change-me}@mongo:27017/servicearrange?authSource=admin
+      SA_MQ_ADDRESSES: rabbitmq:5672
+      SA_MQ_USERNAME: ${SA_MQ_USER:-sa}
+      SA_MQ_PASSWORD: ${SA_MQ_PASSWORD:-change-me}
+      SA_ZK_URL: zookeeper:2181
+      # 生产默认开启强制鉴权（application-prod.yml 中 require-api-key=true），必须显式提供
+      SA_API_KEY: ${SA_API_KEY:?请在 .env 或环境中设置 SA_API_KEY，并在前端「接口设置-API Key」填写同一个值}
+      # 单实例 auto 即可；多实例部署改为 mq 且确保 MQ 可用
+      SA_MQ_MODE: ${SA_MQ_MODE:-auto}
+      #默认只放开本机前端控制台；生产部署请显式设置为前端实际域名
+      SA_CORS_ORIGINS: ${SA_CORS_ORIGINS:-http://127.0.0.1:5173,http://localhost:5173}
+    volumes:
+      #必须与 servea.file.root 一致：容器内为 /app/data/files，否则上传文件重启即丢
+      - app-files:/app/data/files
+
+volumes:
+  mongo-data:
+  mq-data:
+  zk-data:
+  app-files:
