@@ -12,11 +12,11 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档名称 | REST接口说明 |
-| 文档版本 | v2.0 |
-| 最后更新 | 2026-10-28 |
+| 文档版本 | v2.1 |
+| 最后更新 | 2026-11-27 |
 | 状态 | 现行 |
-| 接口总数 | 18 个 |
-| 相关代码 | `backend/web/**/controller/*Controller.java` · `filter/TraceFilter.java` · `vo/ApiResponse.java` |
+| 接口总数 | 28 个 |
+| 相关代码 | `backend/web/**/controller/*Controller.java` · `filter/TraceFilter.java` · `filter/ApiKeyFilter.java` · `vo/ApiResponse.java` |
 
 ---
 
@@ -28,7 +28,7 @@
 - [§3 流程模型（Plan）管理](#§3-流程模型plan管理)
 - [§4 实例查询与干预](#§4-实例查询与干预)
 - [§5 实例日志](#§5-实例日志)
-- [§6 健康检查](#§6-健康检查)
+- [§6 健康检查与监控](#§6-健康检查与监控)
 - [§7 保存算子注册](#§7-保存算子注册)
 - [§8 批量删除算子注册](#§8-批量删除算子注册)
 - [§9 查询算子注册](#§9-查询算子注册)
@@ -57,25 +57,37 @@
 | # | 方法 | 完整路径 | 用途 | Controller |
 | --- | --- | --- | --- | --- |
 | 1 | POST | `/servicearrange/inst/run/or/getResult/{planId}` | 运行实例 / 查询实例结果 | `InstController` |
-| 2 | GET | `/servicearrange/plan/list` | 流程模型列表 | `PlanController` |
-| 3 | GET | `/servicearrange/plan/findById` | 流程模型详情 | `PlanController` |
-| 4 | POST | `/servicearrange/plan/save` | 保存流程模型（新建 / 更新）| `PlanController` |
-| 5 | POST | `/servicearrange/plan/publish` | 发布流程模型 | `PlanController` |
-| 6 | POST | `/servicearrange/plan/disable` | 停用流程模型 | `PlanController` |
-| 7 | POST | `/servicearrange/plan/delete` | 批量删除流程模型 | `PlanController` |
-| 8 | GET | `/servicearrange/inst/list` | 实例列表（按 `planId` / `state` 过滤）| `InstQueryController` |
-| 9 | GET | `/servicearrange/inst/detail` | 实例详情（实例 + 任务 + 日志）| `InstQueryController` |
-| 10 | POST | `/servicearrange/inst/suspend` | 挂起实例 | `InstQueryController` |
-| 11 | POST | `/servicearrange/inst/resume` | 恢复挂起实例 | `InstQueryController` |
-| 12 | POST | `/servicearrange/inst/cancel` | 取消实例 | `InstQueryController` |
-| 13 | GET | `/servicearrange/instlog/list` | 实例级 / 算子级日志 | `InstLogController` |
-| 14 | GET | `/servicearrange/health` | 健康检查（含 MongoDB 探活）| `HealthController` |
-| 15 | POST | `/servicearrange/registerOperator/save` | 保存算子注册信息 | `RegisterInfoController` |
-| 16 | POST | `/servicearrange/registerOperator/delete` | 批量删除算子注册信息 | `RegisterInfoController` |
-| 17 | GET/POST | `/servicearrange/registerOperator/findById` | 按 id 查询算子注册信息 | `RegisterInfoController` |
-| 18 | GET/POST | `/servicearrange/registerOperator/list` | 算子注册列表 | `RegisterInfoController` |
+| 2 | GET | `/servicearrange/inst/list` | 实例列表（按 `planId` / `state` 过滤）| `InstQueryController` |
+| 3 | GET | `/servicearrange/inst/detail` | 实例详情（实例 + 任务 + 日志）| `InstQueryController` |
+| 4 | POST | `/servicearrange/inst/suspend` | 挂起实例 | `InstQueryController` |
+| 5 | POST | `/servicearrange/inst/resume` | 恢复挂起实例 | `InstQueryController` |
+| 6 | POST | `/servicearrange/inst/cancel` | 取消实例 | `InstQueryController` |
+| 7 | POST | `/servicearrange/inst/delete` | 删除实例（级联清理任务、日志、文件）| `InstQueryController` |
+| 8 | GET | `/servicearrange/instlog/list` | 实例级 / 算子级日志 | `InstLogController` |
+| 9 | GET | `/servicearrange/plan/list` | 流程模型列表 | `PlanController` |
+| 10 | GET | `/servicearrange/plan/findById` | 流程模型详情 | `PlanController` |
+| 11 | POST | `/servicearrange/plan/save` | 保存流程模型（新建 / 更新）| `PlanController` |
+| 12 | POST | `/servicearrange/plan/publish` | 发布流程模型 | `PlanController` |
+| 13 | POST | `/servicearrange/plan/disable` | 停用流程模型 | `PlanController` |
+| 14 | POST | `/servicearrange/plan/delete` | 批量删除流程模型 | `PlanController` |
+| 15 | GET | `/servicearrange/plan/versions` | 版本快照列表 | `PlanController` |
+| 16 | POST | `/servicearrange/plan/gray` | 配置/关闭灰度 | `PlanController` |
+| 17 | POST | `/servicearrange/plan/rollback` | 回滚到指定快照 | `PlanController` |
+| 18 | GET | `/servicearrange/schedule/list` | 定时调度配置列表 | `ScheduleController` |
+| 19 | POST | `/servicearrange/schedule/save` | 保存定时调度配置 | `ScheduleController` |
+| 20 | POST | `/servicearrange/schedule/delete` | 批量删除定时调度配置 | `ScheduleController` |
+| 21 | POST | `/servicearrange/schedule/trigger` | 立即触发一次调度 | `ScheduleController` |
+| 22 | GET | `/servicearrange/health` | 健康检查（含 MongoDB 探活）| `HealthController` |
+| 23 | GET | `/servicearrange/metrics` | 进程内计数快照 | `HealthController` |
+| 24 | GET | `/servicearrange/metrics/prometheus` | Prometheus 文本格式指标 | `HealthController` |
+| 25 | POST | `/servicearrange/registerOperator/save` | 保存算子注册信息 | `RegisterInfoController` |
+| 26 | POST | `/servicearrange/registerOperator/delete` | 批量删除算子注册信息 | `RegisterInfoController` |
+| 27 | GET/POST | `/servicearrange/registerOperator/findById` | 按 id 查询算子注册信息 | `RegisterInfoController` |
+| 28 | GET/POST | `/servicearrange/registerOperator/list` | 算子注册列表 | `RegisterInfoController` |
 
-> 除 `#1`（运行实例，返回业务数据本身）与 `#14`~`#16`（返回裸值）外，其余接口统一返回 `{code,msg,data}`，见 §12。
+> 除 `#1`（运行实例，返回业务数据本身）、`#24`（Prometheus 纯文本）与 `#25`~`#27`（返回裸值）外，其余接口统一返回 `{code,msg,data}`，见 §12。
+>
+> **路径写法说明**：挂起/恢复/取消/删除实例都使用查询参数 `?id=...`，不存在 `/inst/{id}/resume` 这类路径变量写法；实例输出文件也没有独立的 `/inst/{id}/file` 接口，文件下载通过 `#1` 的 `servea_optType=get_result` 分支完成（见 §2.6）。
 
 ### 1.1 横切能力（`filter/TraceFilter.java`）
 
@@ -87,6 +99,17 @@
 | 缺省 | 未传时由服务端生成 32 位 UUID（去横线）|
 | 出参 | 响应头回写 `X-Trace-Id` |
 | 上下文 | 写入 `TraceContext`（ThreadLocal）与 `MDC.traceId`，日志可直接按 traceId 检索 |
+
+### 1.2 接口鉴权（`filter/ApiKeyFilter.java`）
+
+| 项 | 行为 |
+| --- | --- |
+| 开关 | `security.api-key` 为空时关闭鉴权（本地默认）；配置后所有非白名单接口必须携带凭据 |
+| 凭据 | 请求头 `X-API-Key`，或 `Authorization: Bearer <key>`；**不支持** URL 参数传 key |
+| 白名单 | `security.white-list` 前缀匹配，prod 默认 `/health,/metrics,/error`（`/metrics/prometheus` 因前缀 `/metrics` 同样免鉴权）|
+| 失败响应 | HTTP 401：`{"code":401,"msg":"未授权：缺少或错误的 API Key","data":null}` |
+| 生产强制 | `security.require-api-key=true`（prod 默认）：`SA_API_KEY` 未配置时**直接启动失败**，避免接口裸奔 |
+| 前端 | 「接口设置」中的 API Key 保存在 localStorage，所有请求统一携带 `X-API-Key` |
 
 ---
 
@@ -143,7 +166,8 @@
 | 请求头 | 说明 |
 | --- | --- |
 | `X-Idempotency-Key` | 幂等键，优先于 `servea_idempotencyKey` |
-| `X-Caller-App` | 调用方标识，写入 `Inst.callerApp`（用于按来源排查）|
+| `X-Caller-App` | 调用方标识，写入 `Inst.callerApp`；开启灰度时作为**稳定分流键**（缺省回退幂等键）|
+| `X-API-Key` | 接口鉴权，配置 `security.api-key` / `SA_API_KEY` 后必填；也可用 `Authorization: Bearer <key>` |
 
 #### 2.2.4 文件上传
 
@@ -160,16 +184,19 @@
 
 ### 2.3 DSL 来源与发布门禁
 
-DSL 加载顺序（`InstController.loadDsl`）：
+DSL 加载顺序（`InstController.loadDsl` 预校验，最终由 `InstRunService#resolveDsl` 按灰度/门禁选版）：
 
 1. 按 `planId` 查 `SERVEA_PLAN`，命中则用其 `dsl` 字段：
    - `status = DISABLED` → 400「流程已停用，无法运行」；
    - `task.orchestration.require-published = true` 且 `status != PUBLISHED` → 400「仅允许运行已发布流程，当前状态=…」；
    - 命中时同步把 `Plan.version` / `Plan.env` 写入实例的 `planVersion` / `env`。
-2. 未命中 Plan 时按名称回退 classpath / 工作目录文件：`{planId}`、`{planId}.json`、`hrh_{planId}.json`、`hrh_http.json`。
+2. 未命中 Plan 时按名称回退 **classpath** 内的演示 DSL：`{planId}`、`{planId}.json`、`hrh_{planId}.json`、`hrh_http.json`。
+   - 不再读取工作目录/任意本地文件；`planId` 仅允许字母、数字、下划线、点、短横线（长度 1~64），含 `..` 直接拒绝。
 3. 全部未命中 → 400「找不到流程 DSL，planId=…」。
 
-> `require-published = true` 时**不会回退**到 classpath 文件，保证生产环境只跑已发布版本。配置见 [配置说明](12-配置说明.md) §3.3.1。
+> `require-published = true` 时**不会回退**到 classpath 文件，保证生产环境只跑已发布版本。配置见 [配置说明](12-配置说明.md) §3.3.2。
+>
+> 灰度选版与流程门禁统一收敛在 `InstRunService#resolveDsl`：`/inst/run`、定时触发、子流程三个入口共用同一套逻辑；开启灰度时即使调用方传入 DSL 也会被灰度快照覆盖，避免绕过灰度。
 
 ### 2.4 幂等
 
@@ -178,7 +205,7 @@ DSL 加载顺序（`InstController.loadDsl`）：
 | 生效条件 | `planId + idempotencyKey` 命中已有实例，且该实例状态**不是** `FAIL` / `CANCEL` |
 | 命中行为 | 不再新建实例，直接返回已有实例信息，`data.idempotentHit = true` |
 | 不生效场景 | `servea_optType=get_result`（查询不参与幂等）；未传幂等键 |
-| 存储支撑 | `SERVEA_INST` 上的复合索引 `uk_plan_idempotency = {planId:1, idempotencyKey:1}`（`unique` + `sparse`），并发提交由数据库唯一约束兜底，冲突后回读已存在实例 |
+| 存储支撑 | `SERVEA_INST` 上的**部分唯一索引** `uk_plan_idempotency = {planId:1, idempotencyKey:1}`，过滤条件 `idempotencyActive=true`；只在实例仍有效（WAITE/RUNNING/SUSPEND/SUCCESS）时参与唯一约束。失败/取消后标记 `idempotencyActive=false`，同一幂等键可以重跑 |
 
 ### 2.4.1 流程运行准入（同一流程只跑一个）
 
@@ -191,7 +218,7 @@ DSL 加载顺序（`InstController.loadDsl`）：
 | 抢占失败 | **删除本次新建的实例**并返回 HTTP 400：`{"code":400,"msg":"流程正在运行中（实例 xxx），请等待结束或取消后再运行"}` |
 | 释放时机 | `POST /inst/cancel`、`POST /inst/delete` 显式释放；属主实例已 `SUCCESS` / `FAIL` 时，下一次运行会识别为陈旧锁并自动清理；ZooKeeper 会话结束自动消失 |
 | ZK 不可用 | 回退按库内状态校验（同 `planId` 下是否存在 `WAITE` / `RUNNING` 实例）；库内也没有则放行（fail-open），并打 WARN |
-| 实现 | `backend/engine/.../lock/PlanRunLock.java` |
+| 实现 | `backend/engine/.../lock/PlanRunLock.java`；入口在 `InstRunService#acquireRunLock` |
 
 > 与 ZK 实例锁 `/INST_LOCK_{instId}` 的区别：`/INST_LOCK_` 解决**同一实例内多节点串行**（消费端抢占），
 > `/PLAN_RUNNING_` 解决**同一流程多实例并发**（入口准入）。
@@ -305,12 +332,15 @@ Content-Disposition: form-data; name="servea_instId"
 
 | 方法 | 路径 | 参数 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/plan/list` | — | 全量列表 |
+| GET | `/plan/list` | `page`（可选，默认 1）、`size`（可选，默认 50，上限 200）| 分页列表，按创建时间倒序；响应仍为数组，总数见响应头 `X-Total-Count` |
 | GET | `/plan/findById` | `id`（query）| 详情；未命中返回 `data: null` |
 | POST | `/plan/save` | body `Plan` | 新建 / 更新 |
 | POST | `/plan/publish` | `id`（query）| 发布 |
 | POST | `/plan/disable` | `id`（query）| 停用 |
 | POST | `/plan/delete` | body `List<String>` | 批量删除 |
+| GET | `/plan/versions` | `id`（query）| 版本快照列表（按版本倒序）|
+| POST | `/plan/gray` | `id`、`version`、`percent`（query）| 配置灰度；`percent=0` 关闭灰度，`1~100` 需指定已存在快照的 `version` |
+| POST | `/plan/rollback` | `id`、`version`（query）| 回滚到指定快照，生成版本号更高的草稿 |
 
 ### 3.2 模型字段（`Plan`，集合 `SERVEA_PLAN`）
 
@@ -325,6 +355,8 @@ Content-Disposition: form-data; name="servea_instId"
 | `env` | `String` | `env` | 环境标识（写入实例 `env`）|
 | `owner` | `String` | `owner` | 负责人 |
 | `defaultTimeoutMs` | `Long` | `defaultTimeoutMs` | 默认任务超时（节点 `RetryRules.timeoutMs` 优先）|
+| `grayVersion` | `Integer` | `grayVersion` | 灰度版本号（指向某一版快照）；为空表示不灰度 |
+| `grayPercent` | `Integer` | `grayPercent` | 灰度流量百分比 `0~100`；`0` 或空表示全量走当前版本 |
 | `createDate` / `modifyDate` | `Date` | — | 创建 / 修改时间 |
 
 ### 3.3 保存语义（`POST /plan/save`）
@@ -335,6 +367,8 @@ Content-Disposition: form-data; name="servea_instId"
 | `id` 非空且已存在 | 更新；`createDate` 沿用旧值；**请求未显式传 `version` 时自增 1** |
 | `status` 为空 | 置为 `DRAFT` |
 | `modifyDate` | 每次保存都刷新为当前时间 |
+| 快照去重 | DSL、名称、状态均未变化时**不新增** `SAVE` 快照，避免设计器高频保存撑爆版本表 |
+| 快照保留 | 每个流程的 `SAVE` 快照最多保留 `servea.plan-version-keep` 条（默认 100，最小 10）；`PUBLISH` / `ROLLBACK` 快照永久保留 |
 
 ### 3.4 发布 / 停用 / 删除
 
@@ -345,6 +379,16 @@ Content-Disposition: form-data; name="servea_instId"
 | `/plan/delete` | 按传入 id 列表逐个删除，返回 `data: "success"` | id 列表为 `null` 时空跑 |
 
 > 运行门禁：`DISABLED` 的模型任何情况下都不能运行；`require-published = true` 时只有 `PUBLISHED` 可运行（见 §2.3）。
+
+### 3.4.1 版本快照与灰度
+
+| 环节 | 行为 |
+| --- | --- |
+| 快照写入 | `/plan/save` 写 `source=SAVE`、`/plan/publish` 写 `source=PUBLISH`、`/plan/rollback` 写 `source=ROLLBACK`，落到 `SERVEA_PLAN_VERSION`，只增不改；`SAVE` 快照按 `servea.plan-version-keep`（默认 100）上限清理，`PUBLISH` / `ROLLBACK` 永久保留 |
+| 灰度配置 | `/plan/gray` 写入 `Plan.grayVersion` 与 `grayPercent`；`percent=0` 清除灰度 |
+| 灰度生效 | `InstRunService#resolveDsl` 统一判定（`/inst/run`、定时触发、子流程三个入口一致）：只取 `source=PUBLISH` 的该版本快照；分流键优先 `x-caller-app`、其次幂等键，同一调用方多次运行稳定落在同一版本，未命中走当前 `Plan.dsl` |
+| 灰度校验 | 开启灰度时 `/plan/gray` 会校验该 version 存在**已发布**快照，否则返回 400 |
+| 回滚 | 取指定版本快照的 DSL 回写 `Plan`，状态置回 `DRAFT`，`version + 1`，并写入一条 `ROLLBACK` 快照 |
 
 ### 3.5 请求响应示例
 
@@ -380,13 +424,34 @@ POST /servicearrange/plan/publish?id=PLAN_2026_001 HTTP/1.1
 { "code": 200, "msg": "success", "data": { "id": "PLAN_2026_001", "version": 3, "status": "PUBLISHED" } }
 ```
 
+### 3.6 定时调度（`/schedule`）
+
+| 方法 | 路径 | 参数 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/schedule/list` | `planId`（可选，query）| 调度配置列表；不传 `planId` 返回全部 |
+| POST | `/schedule/save` | body `PlanSchedule` | 新建 / 更新；校验 `planId` 存在、`cron` 非空且合法，`enabled` 默认 `true` |
+| POST | `/schedule/delete` | body `List<String>` | 按 id 批量删除 |
+| POST | `/schedule/trigger` | `id`（query）| 立即触发一次，返回 `{scheduleId, instId, state}`；不影响 cron 计时基准 |
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `planId` | `String` | 关联流程 id |
+| `cron` | `String` | Spring cron（6 位：秒 分 时 日 月 周）|
+| `enabled` | `Boolean` | 是否启用扫描，默认 `true` |
+| `inputsJson` | `String` | 触发时传给开始节点的入参（JSON 字符串）|
+| `lastTriggerDate` | `Date` | 上次触发时间，作为下次计算基准 |
+| `lastInstId` | `String` | 上次触发产生的实例 id |
+
+> 调度器每 `task.schedule.poll-interval-ms`（默认 30000）扫描一次启用项；命中后先用 `findAndModify` 原子抢占 `lastTriggerDate`（多节点只有一个能抢到），幂等键为「调度 id + 应触发时刻」。
+> 抢占后若起流失败会**回滚 `lastTriggerDate`**，下一轮自动重试；但流程停用、未发布、参数非法等**配置类错误不回滚**，避免每轮重试刷告警。
+
 ---
 
 ## §4 实例查询与干预
 
 | 方法 | 路径 | 参数 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/inst/list` | `planId`（可选）、`state`（可选）| 实例列表；先按 `planId` 过滤，再按 `state` 过滤 |
+| GET | `/inst/list` | `planId`（可选）、`state`（可选）、`page`（默认 1）、`size`（默认 50，上限 200）| 实例分页列表；按 `planId` / `state` 过滤，按创建时间倒序；总数见 `X-Total-Count` |
 | GET | `/inst/detail` | `id`（query，必填）| 实例详情 |
 | POST | `/inst/suspend` | `id`（query，必填）| 挂起实例（不打断在途节点）|
 | POST | `/inst/resume` | `id`（query，必填）| 恢复挂起实例 |
@@ -395,7 +460,8 @@ POST /servicearrange/plan/publish?id=PLAN_2026_001 HTTP/1.1
 
 ### 4.1 `/inst/list`
 
-- 两个参数都可省：都不传 = 全量列表。
+- 过滤参数都可省；分页参数 `page`（默认 1）、`size`（默认 50，最大 200）。
+- 响应体保持数组结构（兼容前端），总条数通过响应头 `X-Total-Count` 返回；需要更多数据时递增 `page`。
 - `state` 取值：`WAITE` / `RUNNING` / `SUCCESS` / `FAIL` / `SUSPEND` / `RESUME` / `CANCEL`。
 
 ### 4.2 `/inst/detail`
@@ -477,31 +543,46 @@ Content-Type: application/json
 | --- | --- |
 | 路径 | `/instlog/list` |
 | 方法 | `GET` |
-| 参数 | `instId`（必填）、`nodeId`（可选）|
-| 响应 | `{code,msg,data:[InstLog…]}`，按 `createDate` 升序 |
+| 参数 | `instId`（必填）、`nodeId`（可选）、`page`（默认 1）、`size`（默认 50，上限 200）|
+| 响应 | `{code,msg,data:[InstLog…]}`，按 `createDate` 升序；总数见响应头 `X-Total-Count` |
 
-| 场景 | 查询方法 |
+| 场景 | 过滤条件 |
 | --- | --- |
-| 不传 `nodeId` | `findByInstIdOrderByCreateDateAsc(instId)`（实例级日志）|
-| 传 `nodeId` | `findByInstIdAndNodeIdOrderByCreateDateAsc(instId, nodeId)`（算子级日志）|
+| 不传 `nodeId` | 仅按 `instId` 过滤（实例级日志）|
+| 传 `nodeId` | `instId + nodeId`（算子级日志）|
+
+> 默认只返回第一页 50 条，避免单实例日志过多时全量传输；需要完整日志时按页拉取。
 
 `InstLog` 字段（`instId` / `planId` / `nodeId` / `taskId` / `level` / `message`）见 [数据模型与消息模型](04-数据模型与消息模型.md) §5。
 
 ---
 
-## §6 健康检查
+## §6 健康检查与监控
+
+### 6.1 `/health`
 
 | 项 | 值 |
 | --- | --- |
 | 路径 | `/health` |
 | 方法 | `GET` |
-| 响应 | `{code:200,msg:"success",data:{status:"UP",mongo:"UP"\|"DOWN"}}` |
+| 响应 | MongoDB 正常：HTTP 200 + `{code:200,msg:"success",data:{status:"UP",mongo:"UP",dispatch:{…},metrics:{…}}}`<br>MongoDB 不可用：**HTTP 503** + `data.status="DOWN"`、`data.mongo="DOWN"` |
 
 ```json
-{ "code": 200, "msg": "success", "data": { "status": "UP", "mongo": "UP" } }
+{ "code": 200, "msg": "success", "data": { "status": "UP", "mongo": "UP", "dispatch": {}, "metrics": {} } }
 ```
 
-> `mongo` 通过 `MongoTemplate.getDb().runCommand({ping:1})` 探活；MongoDB 不可用时为 `"DOWN"`，但接口本身仍返回 200。
+> `mongo` 通过 `MongoTemplate.getDb().runCommand({ping:1})` 探活；MongoDB 不可达时受 `server-selection-timeout`（`SA_MONGO_SERVER_SELECTION_TIMEOUT`，默认 3000ms）约束，约 3 秒返回 **503**，便于 Docker/K8s 健康检查识别失联实例（Docker `HEALTHCHECK --timeout=10s` 留有足够预算）。
+> `dispatch` 返回 `mode` / `channel` / `mqAvailable` / `mqLastError`，用于确认当前是否已降级本地直连。
+
+### 6.2 `/metrics` 与 `/metrics/prometheus`
+
+| 项 | 值 |
+| --- | --- |
+| `/metrics` | `GET`，返回 `{code,msg,data:{counters:{…}}}`，进程内计数快照 |
+| `/metrics/prometheus` | `GET`，`text/plain;charset=UTF-8`，Prometheus 抓取格式（`sa_*` 计数 + `sa_mongo_up` / `sa_mq_available` 两个 gauge）|
+| 鉴权 | prod 白名单 `/health,/metrics,/error`，Prometheus 可**无鉴权**抓取；指标只含进程内计数，不含业务明细 |
+| 实现 | `HealthController` + `utils/MetricsRegistry` |
+
 > 前端连通性检测优先打 `/health`，失败时回退 `/registerOperator/findById?id=__ping__`。
 
 ---
@@ -655,6 +736,7 @@ GET /servicearrange/registerOperator/findById?id=6650f3a1c2b3d4e5f6a7b8c9 HTTP/1
 
 | 异常类型 | HTTP 状态 | 响应体 |
 | --- | --- | --- |
+| 缺少/错误 API Key | `401` | `{"code":401,"msg":"未授权：缺少或错误的 API Key","data":null}`（由 `ApiKeyFilter` 直接写出，非全局异常处理器）|
 | `IllegalArgumentException` | `400` | `{"code":400,"msg":"<message>","data":null}` |
 | 其他 `Exception` | `500` | `{"code":500,"msg":"<message>","data":null}` |
 
@@ -662,6 +744,7 @@ GET /servicearrange/registerOperator/findById?id=6650f3a1c2b3d4e5f6a7b8c9 HTTP/1
 
 | 场景 | 消息 |
 | --- | --- |
+| 未携带或携带错误 API Key（已开启鉴权） | HTTP 401「未授权：缺少或错误的 API Key」 |
 | `get_result` 未传 `servea_instId` | `get_result 需要 servea_instId` |
 | 实例不存在 / 未成功 | `实例不存在：{id}` / `实例还未运行成功，无输出信息！` |
 | 流程停用 / 未发布 | `流程已停用，无法运行` / `仅允许运行已发布流程，当前状态=…` |
@@ -690,7 +773,7 @@ GET /servicearrange/registerOperator/findById?id=6650f3a1c2b3d4e5f6a7b8c9 HTTP/1
 | 运行详情（含任务与日志）| `GET /inst/detail?id=` | ✅ 已对接 |
 | 日志（实例级 / 算子级）| `GET /instlog/list?instId=`（+`nodeId`）| ✅ 已对接 |
 | 连通性检测 | `GET /health`，失败回退 `/registerOperator/findById?id=__ping__` | ✅ 已对接 |
-| 算子注册 · 新增 / 删除 / 详情 | `POST /registerOperator/save` · `/delete` · `GET /findById` | ✅ 已对接（字段已按真实实体）但 `REMOTE.operator` 仍为 `false`（字段模型未对齐，走本地兜底）|
+| 算子注册 · 新增 / 删除 / 详情 | `POST /registerOperator/save` · `/delete` · `GET /findById` | ✅ 已对接（字段已按实体定义）但 `REMOTE.operator` 仍为 `false`（字段模型未对齐，走本地兜底）|
 
 **仍为「建议契约」、后端未实现**（前端写好方法但开关关闭）：
 
@@ -699,7 +782,9 @@ GET /servicearrange/registerOperator/findById?id=6650f3a1c2b3d4e5f6a7b8c9 HTTP/1
 | `POST /operator/register` | 注册为跨实例复用算子 | `REMOTE.operator` |
 | `GET /env/list` · `POST /env/save` · `POST /env/delete` · `POST /env/test` | shell / sql 执行环境 CRUD 与连通性测试 | `REMOTE_ENV` |
 
-> 算子注册的真实路径是 `/registerOperator/*`（§7~§9），与前端建议契约中的 `/operator/*` **不同名且字段模型不同**，切换前需先对齐。
+> 算子注册的实际路径是 `/registerOperator/*`（§7~§9），与前端建议契约中的 `/operator/*` **不同名且字段模型不同**，切换前需先对齐。
+>
+> **鉴权**：前端「接口设置」抽屉提供 `apiBase` 与 **API Key** 两个输入项，均保存在 localStorage；配置 API Key 后所有请求统一携带 `X-API-Key`，后端开启 `SA_API_KEY` 时必须填写同一个值。
 
 ---
 
@@ -713,7 +798,8 @@ GET /servicearrange/registerOperator/findById?id=6650f3a1c2b3d4e5f6a7b8c9 HTTP/1
 
 | 范围 | 是否包装 |
 | --- | --- |
-| `/plan/*`、`/inst/list`、`/inst/detail`、`/inst/suspend`、`/inst/resume`、`/inst/cancel`、`/inst/delete`、`/instlog/list`、`/health`、`/registerOperator/list` | ✅ 全部包装 |
+| `/plan/*`、`/schedule/*`、`/inst/list`、`/inst/detail`、`/inst/suspend`、`/inst/resume`、`/inst/cancel`、`/inst/delete`、`/instlog/list`、`/health`、`/metrics`、`/registerOperator/list` | ✅ 全部包装 |
+| `/metrics/prometheus` | ❌ 直接返回 Prometheus 文本 |
 | `/inst/run/or/getResult/{planId}`（`run` 分支与幂等命中）| ✅ 包装，`data` 含 `id`/`state`/`traceId`/`planVersion`/`idempotentHit` |
 | `/inst/run/or/getResult/{planId}`（`get_result` 成功）| ❌ 直接返回业务数据（JSON / 文本 / 文件流）|
 | `/registerOperator/save` · `/delete` · `/findById` | ❌ 返回裸值（`"success"` / 实体 / `null`）|
@@ -725,7 +811,7 @@ GET /servicearrange/registerOperator/findById?id=6650f3a1c2b3d4e5f6a7b8c9 HTTP/1
 ## 📚 相关文档
 - 💻 [前端控制台说明](06-前端控制台说明.md) §7 — 前端如何对接这些接口
 - 🔗 [DSL规范](02-DSL规范.md) — `plan.dsl` 内容的唯一契约
-- ⚙️ [配置说明](12-配置说明.md) §3.3.1 — `task.orchestration.*` / `task.backpressure.*`
+- ⚙️ [配置说明](12-配置说明.md) §3.3.1 / §3.3.2 — `task.backpressure.*` / `task.orchestration.*`
 - 🗂️ [数据模型与消息模型](04-数据模型与消息模型.md) — `Inst` / `Task` / `InstLog` / `Plan` 字段
 - 🧪 [测试指南](14-测试指南.md) §4 — 接口验证用例
 - 🚀 [快速开始](11-快速开始.md) §4 — 接口验证命令

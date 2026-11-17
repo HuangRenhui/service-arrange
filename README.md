@@ -30,6 +30,8 @@
 
 </details>
 
+> 截图录制于早期版本，可能滞后于当前界面：当前「接口设置」抽屉新增了 **API Key** 输入框（保存在 localStorage，所有请求统一携带 `X-API-Key` 头），旧截图未体现该输入框。界面行为以 `frontend/` 实际代码为准。
+
 ---
 
 ## 仓库结构
@@ -101,12 +103,21 @@ python -m http.server 5173
 
 ### 后端
 
+运行前置：**JDK 21**（`pom.xml` 的 `maven.compiler.source/target` 为 21）、Maven 3.6+、MongoDB；RabbitMQ 与 ZooKeeper 是否必需取决于部署模式（`task.dispatch.mode=local` 可完全脱离 MQ，`zk.enabled=false` 可不连 ZK）。
+
 ```powershell
 cd backend
 mvn -pl web -am spring-boot:run
 ```
 
-> 完整启动步骤（含 MongoDB / RabbitMQ / ZooKeeper 准备）见 [快速开始](./docs/11-快速开始.md)。
+本机联调建议使用 `local` profile（MongoDB 指向 `127.0.0.1:27017/servicearrange`、不连 RabbitMQ、不创建 ZK 客户端、脚本算子开启）：
+
+```powershell
+cd backend
+mvn -pl web -am spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+> 完整启动步骤（含 MongoDB / RabbitMQ / ZooKeeper 准备与生产环境变量）见 [快速开始](./docs/11-快速开始.md)。
 
 ### 构建产物
 
@@ -115,7 +126,9 @@ cd backend
 mvn clean package -DskipTests
 ```
 
-产物：`backend/web/target/service-arrange.jar`（可执行 Spring Boot jar）。
+产物：`backend/web/target/service-arrange.jar`（可执行 Spring Boot jar，JDK 21 编译与运行）。
+
+容器镜像使用多阶段构建：构建阶段 `maven:3.9-eclipse-temurin-21`，运行阶段 `eclipse-temurin:21-jre`，非 root 用户 `sa`，`HEALTHCHECK` 请求 `/servicearrange/health`，数据卷为 `app-files:/app/data/files`（对应 `servea.file.root=./data/files`）。
 
 ---
 
@@ -139,12 +152,14 @@ mvn clean package -DskipTests
 | 层次 | 技术 |
 | --- | --- |
 | 前端 | 原生 HTML5 / CSS3 / ES5 JavaScript（零依赖、零构建）|
-| 后端 | Java 8、Spring Boot 2.1.5、Spring Cloud Stream |
-| 消息 | RabbitMQ |
-| 存储 | MongoDB |
-| 协调 | ZooKeeper + Curator（实例级分布式锁）|
+| 语言/构建 | JDK 21、Maven 多模块 |
+| 后端 | Spring Boot 2.7.18（Spring 5.3）、Spring Cloud Stream 3.2.10 |
+| 消息 | RabbitMQ（`task.dispatch.mode=mq/local/auto`，本地直连可脱离 MQ）|
+| 存储 | MongoDB（Spring Data MongoDB 3.4.11、MongoDB driver 4.6.1）|
+| 协调 | ZooKeeper + Curator 5.x（实例锁 / 流程准入锁）|
 | 表达式 | Spring SpEL + 自定义取值表达式 |
-| 工具 | Hutool、Lombok |
+| 工具 | Hutool 5.7.17、Lombok 1.18.34、HikariCP 4.0.3 |
+| 测试 | JUnit + Mockito 5.14.2 |
 
 ---
 
@@ -157,6 +172,13 @@ mvn clean package -DskipTests
 | **设计与架构** | [系统架构](./docs/15-系统架构.md) · [DSL规范](./docs/02-DSL规范.md) · [执行引擎与调度流程](./docs/03-执行引擎与调度流程.md) |
 | **开发与接口** | [REST接口说明](./docs/05-REST接口说明.md) · [算子扩展指南](./docs/07-算子扩展指南.md) · [前端控制台说明](./docs/06-前端控制台说明.md) · [编码规范](./docs/16-编码规范.md) |
 | **数据与运维** | [数据模型与消息模型](./docs/04-数据模型与消息模型.md) · [配置说明](./docs/12-配置说明.md) · [部署指南](./docs/13-部署指南.md) · [测试指南](./docs/14-测试指南.md) · [架构图与实现状态](./docs/08-架构图与实现状态.md) |
+
+---
+
+## 已知差异
+
+- README 中的界面截图录制于早期版本，可能滞后于当前前端；当前「接口设置」还包含 API Key 输入框，其余界面以 `frontend/` 为准。
+- 文档中的版本号、依赖版本与运行参数以 `pom.xml`、`Dockerfile` 和 `application*.yml` 为准。
 
 ---
 

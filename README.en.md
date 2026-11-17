@@ -31,6 +31,8 @@ A DSL-based service orchestration platform. It chains distributed services into 
 
 </details>
 
+> Screenshots were captured on an earlier version and may lag behind the current UI: the "API Settings" drawer now includes an **API Key** field (stored in localStorage; every request carries the `X-API-Key` header). The old screenshots do not show this field. Actual behavior is defined by the code under `frontend/`.
+
 ---
 
 ## Repository Layout
@@ -103,12 +105,21 @@ After it opens, fill in the backend address in the top-right "API Settings" (**t
 
 ### Backend
 
+Prerequisites: **JDK 21** (`maven.compiler.source/target` = 21 in `pom.xml`), Maven 3.6+, MongoDB. RabbitMQ and ZooKeeper are optional depending on the deployment mode (`task.dispatch.mode=local` runs without MQ, `zk.enabled=false` skips the ZooKeeper client).
+
 ```powershell
 cd backend
 mvn -pl web -am spring-boot:run
 ```
 
-> For the complete startup steps (including MongoDB / RabbitMQ / ZooKeeper preparation), see [快速开始](./docs/11-快速开始.md).
+For local development, the `local` profile points MongoDB at `127.0.0.1:27017/servicearrange`, skips RabbitMQ and ZooKeeper, and enables script operators:
+
+```powershell
+cd backend
+mvn -pl web -am spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+> For the complete startup steps (including MongoDB / RabbitMQ / ZooKeeper preparation and production environment variables), see [快速开始](./docs/11-快速开始.md).
 
 ### Build Artifact
 
@@ -117,7 +128,9 @@ cd backend
 mvn clean package -DskipTests
 ```
 
-Output: `backend/web/target/service-arrange.jar` (an executable Spring Boot jar).
+Output: `backend/web/target/service-arrange.jar` (an executable Spring Boot jar, compiled and run on JDK 21).
+
+The container image is built in two stages: `maven:3.9-eclipse-temurin-21` for the build and `eclipse-temurin:21-jre` for runtime, running as the non-root user `sa`. The `HEALTHCHECK` calls `/servicearrange/health`, and the data volume is `app-files:/app/data/files` (matching `servea.file.root=./data/files`).
 
 ---
 
@@ -141,12 +154,14 @@ Output: `backend/web/target/service-arrange.jar` (an executable Spring Boot jar)
 | Layer | Technology |
 | --- | --- |
 | Frontend | Vanilla HTML5 / CSS3 / ES5 JavaScript (zero dependency, zero build) |
-| Backend | Java 11, Spring Boot 2.1.5, Spring Cloud Stream |
-| Messaging | RabbitMQ |
-| Storage | MongoDB |
-| Coordination | ZooKeeper + Curator (instance-level distributed lock) |
+| Language / Build | JDK 21, Maven multi-module |
+| Backend | Spring Boot 2.7.18 (Spring 5.3), Spring Cloud Stream 3.2.10 |
+| Messaging | RabbitMQ (`task.dispatch.mode=mq/local/auto`; local direct dispatch runs without MQ) |
+| Storage | MongoDB (Spring Data MongoDB 3.4.11, MongoDB driver 4.6.1) |
+| Coordination | ZooKeeper + Curator 5.x (instance lock / plan admission lock) |
 | Expression | Spring SpEL + custom value expressions |
-| Utilities | Hutool, Lombok |
+| Utilities | Hutool 5.7.17, Lombok 1.18.34, HikariCP 4.0.3 |
+| Testing | JUnit + Mockito 5.14.2 |
 
 ---
 
@@ -159,6 +174,13 @@ Output: `backend/web/target/service-arrange.jar` (an executable Spring Boot jar)
 | **Design & architecture** | [系统架构](./docs/15-系统架构.md) · [DSL规范](./docs/02-DSL规范.md) · [执行引擎与调度流程](./docs/03-执行引擎与调度流程.md) |
 | **Development & APIs** | [REST接口说明](./docs/05-REST接口说明.md) · [算子扩展指南](./docs/07-算子扩展指南.md) · [前端控制台说明](./docs/06-前端控制台说明.md) · [编码规范](./docs/16-编码规范.md) |
 | **Data & operations** | [数据模型与消息模型](./docs/04-数据模型与消息模型.md) · [配置说明](./docs/12-配置说明.md) · [部署指南](./docs/13-部署指南.md) · [测试指南](./docs/14-测试指南.md) · [架构图与实现状态](./docs/08-架构图与实现状态.md) |
+
+---
+
+## Known Differences
+
+- The screenshots in this README were captured on an earlier version and may lag behind the current frontend. The "API Settings" drawer now also includes an API Key field; refer to `frontend/` for the actual UI.
+- Versions, dependency versions and runtime parameters are defined by `pom.xml`, `Dockerfile` and `application*.yml`.
 
 ---
 

@@ -11,8 +11,8 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档名称 | DSL规范 |
-| 文档版本 | v1.0 |
-| 最后更新 | 2026-10-22 |
+| 文档版本 | v1.1 |
+| 最后更新 | 2026-11-27 |
 | 状态 | 现行 |
 | 契约地位 | **全系统唯一契约**，前端导出与后端解析均以此为准 |
 | 相关代码 | `dsl/*.java`、`parser/annotation/CellType.java`、`parser/CellTypeMapper.java` |
@@ -113,6 +113,7 @@
 | `FUN_COMPENSATE_DATAMAP` | `node_inner_compensateDatamap` | 补偿数据映射 |
 | `FUN_JSON2XML` | `node_inner_convertJson2Xml` | JSON 转 XML |
 | `FUN_XML2JSON` | `node_inner_convertXml2Json` | XML 转 JSON |
+| `FUN_SUBFLOW` | `node_inner_subflow` | 子流程（把另一个流程当作节点执行）|
 
 ### 3.4 脚本类节点
 
@@ -143,7 +144,7 @@
 
 | 常量 | 字面值 | 含义 |
 | --- | --- | --- |
-| `NODE_OP` | `node_op` | 前端画布的**统一算子节点**：不为每个算子单独定义 cellType，真实类型延迟到转换/执行前由 `parser/CellTypeMapper` 解析 |
+| `NODE_OP` | `node_op` | 前端画布的**统一算子节点**：不为每个算子单独定义 cellType，实际类型延迟到转换/执行前由 `parser/CellTypeMapper` 解析 |
 
 前端控制台的算子节点统一导出为 `cellType = "node_op"`，具体类型放在 `data` 里。解析优先级（见 `CellTypeMapper#resolve`）：
 
@@ -401,6 +402,7 @@
 | 规则转换（`node_inner_transform2Obj`）| `transformRules`（或 `transformRuleList`） | 规则结构见 §4.6 |
 | 数据结果（`node_inner_dataresult`）| `resultRules` | `key` + `jsonpathMapping`，从 START 输出提取最终结果 |
 | 决策（`node_inner_decision`）| 无必需字段 | 直接置 SUCCESS，分支走向由 `edge_decision` 求值决定 |
+| 子流程（`node_inner_subflow`）| `planId`（必需）、`params`、`failOnChildFail`（默认 true）、`sync`（默认 true）| 递归深度受 `task.orchestration.subflow-max-depth` 限制；输出 `{"subInstId":"…","state":"…","outputs":{…}}`；`failOnChildFail=false` 时子流程失败不影响本节点 |
 | 补偿类（`*Compensate` / `compensateDatamap`）| 与被补偿算子相同 | 委托对应主算子执行器执行 |
 
 > 画布统一节点 `node_op` 额外在 `data` 中携带 `cellType` / `opType`（类型解析，见 §3.7）与 `opId`（绑定已注册算子，见校验规则 R10）。
