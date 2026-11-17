@@ -1,6 +1,7 @@
 package com.hrh.servicearrange.config;
 
 import cn.hutool.core.util.StrUtil;
+import com.hrh.servicearrange.entity.BaseEntity;
 import com.mongodb.ConnectionString;
 import com.mongodb.MongoClientSettings;
 import com.mongodb.MongoCredential;
@@ -23,8 +24,10 @@ import org.springframework.data.mongodb.core.WriteConcernResolver;
 import org.springframework.data.mongodb.core.convert.DbRefResolver;
 import org.springframework.data.mongodb.core.convert.DefaultDbRefResolver;
 import org.springframework.data.mongodb.core.convert.DefaultMongoTypeMapper;
+import org.springframework.data.mapping.callback.EntityCallbacks;
 import org.springframework.data.mongodb.core.convert.MappingMongoConverter;
 import org.springframework.data.mongodb.core.mapping.MongoMappingContext;
+import org.springframework.data.mongodb.core.mapping.event.BeforeConvertCallback;
 
 import java.util.Collections;
 import java.util.concurrent.TimeUnit;
@@ -133,10 +136,26 @@ public class MongoDBConfig {
         return new MongoMappingContext();
     }
 
+    /**
+     * 所有实体落库前统一生成 24 位字符串主键。
+     * <p>
+     * 不能依赖 Mongo 驱动生成：首次保存会写入 ObjectId 型的 {@code _id}，再次保存同一实体
+     * 又会写入 String 型 {@code _id}，造成同 id 重复文档，且 {@code findById(String)} 查不到首次保存的任务。
+     */
+    @Bean
+    public EntityCallbacks entityCallbacks() {
+        BeforeConvertCallback<BaseEntity> idCallback = (entity, collection) -> {
+            entity.ensureId();
+            return entity;
+        };
+        return EntityCallbacks.create(idCallback);
+    }
+
     @Bean
     public MappingMongoConverter mappingMongoConverter(MongoDatabaseFactory factory,
                                                         MongoMappingContext context,
-                                                        BeanFactory beanFactory) {
+                                                        BeanFactory beanFactory,
+                                                        EntityCallbacks entityCallbacks) {
         DbRefResolver dbRefResolver = new DefaultDbRefResolver(factory);
         MappingMongoConverter mappingConverter = new MappingMongoConverter(dbRefResolver, context);
         try {
@@ -146,14 +165,17 @@ public class MongoDBConfig {
         }
         //不把 _class 写入 Mongo
         mappingConverter.setTypeMapper(new DefaultMongoTypeMapper(null));
+        mappingConverter.setEntityCallbacks(entityCallbacks);
         return mappingConverter;
     }
 
     @Bean
     public org.springframework.data.mongodb.core.MongoTemplate mongoTemplate(MongoDatabaseFactory dbFactory,
-                                                                            MappingMongoConverter converter) {
+                                                                            MappingMongoConverter converter,
+                                                                            EntityCallbacks entityCallbacks) {
         org.springframework.data.mongodb.core.MongoTemplate template =
                 new org.springframework.data.mongodb.core.MongoTemplate(dbFactory, converter);
+        template.setEntityCallbacks(entityCallbacks);
         template.setWriteConcernResolver(writeConcernResolver());
         return template;
     }
