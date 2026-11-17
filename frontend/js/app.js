@@ -640,6 +640,7 @@
     var box = document.getElementById('apiStatus');
     var text = document.getElementById('apiStatusText');
     Api.ping().then(function (res) {
+      if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : '未知'));
       text.textContent = '已连通 · ' + res.status;
       box.className = 'api-status ok';
       if (verbose) UI.toast('后端连通正常（HTTP ' + res.status + '）', 'ok');

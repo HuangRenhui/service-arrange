@@ -389,12 +389,16 @@
    * findById 在 id 不存在时返回 200 null，适合做探针。
    */
   function ping() {
+    function fallback() {
+      return request('/registerOperator/findById?id=__ping__', { method: 'GET' }, 5000).then(function (res) {
+        if (res && res.ok) return res;
+        throw new Error('HTTP ' + (res ? res.status : '未知'));
+      });
+    }
     return request('/health', { method: 'GET' }, 5000).then(function (res) {
       if (res && res.ok) return res;
-      return request('/registerOperator/findById?id=__ping__', { method: 'GET' }, 5000);
-    }, function () {
-      return request('/registerOperator/findById?id=__ping__', { method: 'GET' }, 5000);
-    });
+      return fallback();
+    }, fallback);
   }
 
   global.Api = {

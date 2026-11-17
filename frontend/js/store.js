@@ -713,7 +713,15 @@
   }
 
   /* ============ 接口设置 ============ */
-  function getSettings() { return readJSON(K.SETTINGS, { apiBase: '', apiKey: '' }); }
+  function getSettings() {
+    var s = readJSON(K.SETTINGS, { apiBase: '', apiKey: '' }) || { apiBase: '', apiKey: '' };
+    /* 本机静态服务器直开时给出默认后端地址，避免探针打到 5173 返回 404 */
+    if (!s.apiBase && typeof location !== 'undefined'
+        && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      s.apiBase = location.protocol + '//' + location.hostname + ':8082/servicearrange';
+    }
+    return s;
+  }
   function setSettings(s) { writeJSON(K.SETTINGS, s); }
 
   /* ============ 环境配置 ============
