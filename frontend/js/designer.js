@@ -1012,10 +1012,11 @@
         obj[parts[parts.length - 1]] = value;
       }
       this.persist();
+      /* 任意节点的数据变化都可能改变徽标数量/文案，先让尺寸缓存失效再重画连线 */
+      this.clearSizeCache();
       this.renderEdges();
       /* 开始节点的全局参数数量徽标会随配置变化，需要重绘节点层 */
       if (cell.cellType === 'node_start') {
-        this.clearSizeCache();
         this.renderNodes();
         this.renderEdges();
       }
@@ -1437,6 +1438,9 @@
           + '</div>';
       }).join('');
       this.nodesLayer.innerHTML = html;
+      /* 节点 DOM 刚重建：之前缓存的 offsetHeight 已失效，
+         否则徽标增减后 portCenter 仍按旧高度算，连线端点会飘到桩点上方/下方 */
+      this.clearSizeCache();
 
       if (this.emptyBox) this.emptyBox.classList.toggle('show', nodes.length === 0);
 
@@ -2213,6 +2217,7 @@
           self.persist();
           self.renderNodes();
           self.renderProps();
+          self.renderEdges();
         });
       });
 
@@ -2676,6 +2681,7 @@
         self.persist();
         self.renderNodes();
         self.renderProps();
+        self.renderEdges();
         UI.toast('已加入补偿组', 'ok');
       });
     },
