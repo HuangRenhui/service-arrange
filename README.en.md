@@ -186,4 +186,4 @@ The container image is built in two stages: `maven:3.9-eclipse-temurin-21` for t
 
 ## License
 
-See [LICENSE](./LICENSE).
+Licensed under the [MIT + No Capture License (MITNC-1.1)](./LICENSE).

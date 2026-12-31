@@ -184,4 +184,4 @@ mvn clean package -DskipTests
 
 ## License
 
-见 [LICENSE](./LICENSE)。
+本项目基于 [MIT + No Capture License (MITNC-1.1)](./LICENSE) 分发。
